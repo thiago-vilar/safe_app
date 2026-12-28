@@ -1,0 +1,4 @@
+PySide6-Essentials==6.9.3
+av==19.1.0
+defusedxml==0.7.1
+requests==2.34.2
