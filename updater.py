@@ -6,6 +6,25 @@ from pathlib import Path
 import re
 import tempfile
 import requests
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+
+class Suspended(Exception):
+    pass
+
+
+def describe(error):
+    if isinstance(error, Suspended):
+        return "Atualizações do Windows suspensas por alerta de segurança. Não execute o atualizador externo."
+    if isinstance(error, requests.RequestException):
+        return "Sem conexão segura com o servidor de atualizações. Tente novamente mais tarde."
+    if isinstance(error, PermissionError):
+        return "O Windows negou acesso à pasta. Confira o Histórico de Proteção antes de tentar novamente."
+    if isinstance(error, OSError):
+        return "Falha ao acessar arquivos. Confira o espaço livre e as cópias de segurança."
+    return "Não foi possível validar a atualização. Instalação bloqueada."
+
 
 VERSION = "0.4.1"
 BASE = "https://raw.githubusercontent.com/thiago-vilar/safe_app/main/"
@@ -15,7 +34,7 @@ FILES = ("devices.py", "storage.py", "video.py", "mobile.py", "SafeApp.ico", "up
 def fetch(path):
     with requests.get(BASE + path, timeout=(6, 12), stream=True, allow_redirects=False) as reply:
         if reply.status_code != 200:
-            raise ValueError("release unavailable")
+            raise requests.HTTPError("release unavailable")
         data = bytearray()
         for chunk in reply.iter_content(32768):
             data.extend(chunk)
@@ -32,6 +51,18 @@ def version(s):
 
 def update(root):
     manifest = json.loads(fetch("instalar/versao.json"))
+    if manifest.get("status") != "released":
+        raise Suspended()
+    # The trusted public key ships with the reviewed installation, never over the update feed.
+    key = root / "release.pub"
+    if key.is_symlink() or not key.is_file():
+        raise ValueError("missing trust anchor")
+    signature = bytes.fromhex(manifest.pop("signature"))
+    signed = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    try:
+        Ed25519PublicKey.from_public_bytes(key.read_bytes()).verify(signature, signed)
+    except InvalidSignature as exc:
+        raise ValueError("invalid signature") from exc
     if version(manifest["version"]) <= version(VERSION):
         return False
     hashes = manifest["sha256"]
