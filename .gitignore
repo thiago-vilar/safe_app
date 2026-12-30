@@ -12,3 +12,11 @@ build/
 dist/
 *.spec
 .ruff_cache/
+*.safe
+*.dat
+*.p12
+*.jks
+*.apk
+*.idsig
+*.pem
+*.key

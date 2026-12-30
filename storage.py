@@ -40,3 +40,38 @@ def load():
     if os.name != "nt" or not CONFIG.exists():
         return []
     return json.loads(protect(CONFIG.read_bytes(), False))
+
+
+def vault_key(pin, salt):
+    import base64
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
+    return base64.urlsafe_b64encode(
+        Scrypt(salt=salt, length=32, n=2**16, r=8, p=1).derive(pin.encode())
+    )
+
+
+def open_vault(blob, pin):
+    from cryptography.fernet import Fernet
+
+    if not blob.startswith(b"SAFE1"):
+        raise ValueError
+    entries = json.loads(Fernet(vault_key(pin, blob[5:21])).decrypt(blob[21:]))
+    if not isinstance(entries, list) or not all(isinstance(v, str) for v in entries):
+        raise ValueError
+    return entries
+
+
+def remember(entries):
+    if os.name == "nt":
+        path = ROOT / "vault.dat"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(protect(json.dumps(entries).encode(), True))
+        tmp.replace(path)
+
+
+def remembered():
+    path = ROOT / "vault.dat"
+    if os.name == "nt" and path.exists():
+        return json.loads(protect(path.read_bytes(), False))
+    return []

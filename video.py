@@ -5,7 +5,9 @@ from datetime import datetime, timezone
 import os, socket, threading, time, shutil, re
 from urllib.parse import urlsplit
 import av
+from time import monotonic as preview_time
 from PySide6.QtGui import QImage
+from PySide6.QtCore import QBuffer, QIODevice, Qt
 from devices import login
 
 av.logging.set_level(av.logging.PANIC)
@@ -141,6 +143,32 @@ class Recorder:
         self.output.mux(pkt)
 
 
+def preview_image(frame, limit):
+    """Downsample for display without changing the recorded stream."""
+    width, height = frame.width, frame.height
+    scale = min(1.0, limit / max(width, height))
+    w, h = max(1, round(width * scale)), max(1, round(height * scale))
+    rgb = frame.reformat(width=w, height=h, format="rgb24")
+    plane = rgb.planes[0]
+    # Copy once into Qt-owned storage before PyAV reuses its frame buffers.
+    return QImage(
+        memoryview(plane), w, h, plane.line_size, QImage.Format.Format_RGB888
+    ).copy()
+
+
+def encode_mobile(image):
+    """Compress once per channel, independently of the number of clients."""
+    if max(image.width(), image.height()) > 640:
+        image = image.scaled(640, 640, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    buf = QBuffer()
+    if not buf.open(QIODevice.WriteOnly):
+        return None
+    try:
+        return bytes(buf.data()) if image.save(buf, "JPEG", 74) else None
+    finally:
+        buf.close()
+
+
 class Feed(threading.Thread):
     def __init__(self, source, folder=None, start=None, offset=0):
         super().__init__(daemon=True)
@@ -151,6 +179,11 @@ class Feed(threading.Thread):
         self.stop = threading.Event()
         self.paused = threading.Event()
         self.image = None
+        self.expanded = threading.Event()
+        self.mobile_enabled = threading.Event()
+        self.mobile_jpeg = None
+        self._mobile_due = 0.0
+        self._preview_due = 0.0
         self.duration = 0
         self.position = 0
         self.state = "Conectando…"
@@ -158,6 +191,26 @@ class Feed(threading.Thread):
         self.recording = False
         self.error = ""
         self.active = False
+
+    def _publish(self, frame):
+        now = preview_time()
+        if not self.mobile_enabled.is_set():
+            self.mobile_jpeg = None
+        if now < self._preview_due:
+            return
+        large = self.folder is None or self.expanded.is_set()
+        self._preview_due = now + 1 / (15 if large else 8)
+        self.image = preview_image(frame, 1280 if large else 800)
+        self.active = True
+        self.state = f"{frame.width} × {frame.height}"
+        if self.mobile_enabled.is_set() and now >= self._mobile_due:
+            self._mobile_due = now + 0.2
+            try:
+                jpeg = encode_mobile(self.image)
+                self.mobile_jpeg = jpeg if self.mobile_enabled.is_set() else None
+            except (ValueError, RuntimeError, TypeError, OSError):
+                # Mobile preview failures must not interrupt desktop recording.
+                self.mobile_jpeg = None
 
     def run(self):
         retry = 1
@@ -179,6 +232,7 @@ class Feed(threading.Thread):
             if self.active:
                 retry = 1
             self.active = False
+            self.mobile_jpeg = None
             if self.folder is None or self.state == "Acesso negado":
                 return
             self.state += f" · nova tentativa em {retry}s"
@@ -211,11 +265,19 @@ class Feed(threading.Thread):
                 if self.offset:
                     video.seek(int((initial + self.offset) * av.time_base))
                 rec = Recorder(self.folder)
-                last = 0
+                self._preview_due = 0.0
+                last_decoded = time.monotonic()
                 try:
                     for p in video.demux(stream):
                         if self.stop.is_set():
                             break
+                        # A camera can keep sending damaged packets indefinitely.
+                        # In that case FFmpeg's network timeout never fires.
+                        if (
+                            self.folder is not None
+                            and time.monotonic() - last_decoded > 15
+                        ):
+                            raise TimeoutError("Fluxo sem quadros válidos")
                         if not p.size and not s.get("file"):
                             continue
                         try:
@@ -237,6 +299,9 @@ class Feed(threading.Thread):
                                 )
                                 rec.close()
                         for frame in frames:
+                            if frame.is_corrupt:
+                                continue
+                            last_decoded = time.monotonic()
                             if s.get("file"):
                                 pos = max(0, float(frame.time or 0) - initial)
                                 if pos < self.offset:
@@ -249,22 +314,7 @@ class Feed(threading.Thread):
                                 ):
                                     return
                                 self.position = pos
-                            if time.monotonic() - last < 0.065:
-                                continue
-                            last = time.monotonic()
-                            w = min(1280, frame.width)
-                            h = max(1, int(frame.height * w / frame.width))
-                            rgb = frame.reformat(width=w, height=h, format="rgb24")
-                            plane = rgb.planes[0]
-                            self.image = QImage(
-                                bytes(plane),
-                                w,
-                                h,
-                                plane.line_size,
-                                QImage.Format.Format_RGB888,
-                            ).copy()
-                            self.active = True
-                            self.state = f"{frame.width} × {frame.height}"
+                            self._publish(frame)
                 finally:
                     self.recording = False
                     try:

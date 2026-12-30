@@ -1,5 +1,9 @@
 import sys, uuid, threading, queue, shutil
 from pathlib import Path
+from PySide6.QtWidgets import QInputDialog
+from PySide6.QtNetwork import QNetworkInterface
+from storage import open_vault, remember, remembered
+from mobile import Viewer, lan
 from urllib.parse import urlsplit
 from PySide6.QtWidgets import (
     QApplication,
@@ -125,6 +129,8 @@ class Player(QDialog):
         self.s = source
 
         self.live = live
+        if live:
+            live.expanded.set()
         box = QVBoxLayout(self)
         self.pic = screen()
         box.addLayout(
@@ -170,6 +176,8 @@ class Player(QDialog):
 
     def finish(self, *_):
         self.timer.stop()
+        if self.live:
+            self.live.expanded.clear()
         if not self.live:
             self.feed.stop.set()
 
@@ -244,6 +252,7 @@ class Setup(QDialog):
         self.user = line("Usuário local", s.get("user", ""))
         self.pw = line("Senha local", s.get("pw", ""))
         self.pw.setEchoMode(QLineEdit.Password)
+        self.vault = btn("Senhas locais", self.pick_password)
         self.url = line(
             "rtsp://192.168.1.20:554/caminho ou HTTP MJPEG", s.get("url", "")
         )
@@ -254,22 +263,27 @@ class Setup(QDialog):
         self.profiles.activated.connect(self.choose)
         self.record = QCheckBox("Gravar vídeo continuamente neste PC")
         self.record.setChecked(s.get("record", False))
-        self.start = QDateTimeEdit(QDateTime.currentDateTime().addSecs(-3600))
-        self.start.setDisplayFormat("dd/MM/yyyy HH:mm:ss")
-        self.start.setCalendarPopup(True)
         self.msg = label(
             "Use Buscar na rede ou cole a URL de vídeo diretamente.", "sub"
         )
         self.search = btn("Buscar na rede", lambda: self.task("busca"))
         self.channels = btn("Canais ao vivo", lambda: self.task("canais"))
-        self.history = btn("Cartão / NVR", lambda: self.task("histórico"))
-        self.watch = btn("Reproduzir", self.play)
-        self.watch.setEnabled(False)
         b.addWidget(self.name)
-        b.addLayout(row(self.device, self.search))
-        b.addLayout(row(self.user, self.pw))
-        b.addLayout(row(self.channels, self.history, self.profiles))
-        b.addLayout(row(label("Início local"), self.start, self.watch))
+
+        b.addLayout(row(self.user, self.pw, self.vault))
+        self.mode = QComboBox()
+        self.mode.addItems(
+            ["Buscar câmera ou canal ONVIF", "Endereço direto • RTSP ou MJPEG"]
+        )
+        b.insertWidget(3, self.mode)
+        self.lookup = QWidget()
+        self.lookup.setLayout(row(self.device, self.search))
+        b.insertWidget(4, self.lookup)
+        self.probe = QWidget()
+        self.probe.setLayout(row(self.channels, self.profiles))
+        b.addWidget(self.probe)
+        self.mode.currentIndexChanged.connect(self.mode_changed)
+
         self.msg.setWordWrap(True)
         b.addWidget(self.msg)
         b.addWidget(label("Endereço do vídeo ao vivo"))
@@ -277,7 +291,7 @@ class Setup(QDialog):
         b.addWidget(self.record)
         b.addWidget(
             label(
-                "A consulta ao cartão ou SSD exige ONVIF Recording e Replay. A gravação no PC independe desses recursos.",
+                "Para consultar cartão ou SSD, salve o canal e abra Histórico → Consultar cartão / NVR.",
                 "sub",
             )
         )
@@ -296,13 +310,69 @@ class Setup(QDialog):
         self.device.editTextChanged.connect(self.invalidate)
         self.user.textEdited.connect(self.invalidate)
         self.pw.textEdited.connect(self.invalidate)
-        self.archive = False
+        if s.get("url") and not s.get("device"):
+            self.mode.setCurrentIndex(1)
+
+    def mode_changed(self, mode):
+        self.lookup.setVisible(not mode)
+        self.probe.setVisible(not mode)
+        self.invalidate()
+        self.msg.setText(
+            "Cole a URL local fornecida pelo fabricante. Use o IP da câmera, sem senha na URL."
+            if mode
+            else "Busque o aparelho e selecione Canais ao vivo."
+        )
+
+    def pick_password(self):
+        try:
+            values = remembered()
+        except Exception:
+            values = []
+        options = [f"Senha {i + 1}" for i in range(len(values))]
+        if options:
+            selected, ok = QInputDialog.getItem(
+                self,
+                "Senhas locais",
+                "Escolha uma senha para este canal",
+                options + ["Importar outro cofre"],
+                0,
+                False,
+            )
+            if not ok:
+                return
+            if selected in options:
+                self.pw.setText(values[options.index(selected)])
+                self.invalidate()
+                return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Importar cofre privado", "", "Cofre Safe App (*.safe)"
+        )
+        if not path:
+            return
+        pin, ok = QInputDialog.getText(
+            self, "Abrir cofre", "Chave do documento", QLineEdit.Password
+        )
+        if not ok:
+            return
+        try:
+            values = open_vault(Path(path).read_bytes(), pin)
+            remember(values)
+        except Exception:
+            return alert(self, "Confira a chave do documento e o arquivo selecionado.")
+        options = [f"Senha {i + 1}" for i in range(len(values))]
+        selected, ok = QInputDialog.getItem(
+            self, "Senhas locais", "Escolha a senha desta câmera", options, 0, False
+        )
+        if ok:
+            self.pw.setText(values[options.index(selected)])
+            self.invalidate()
 
     def invalidate(self, *_):
         self.profiles.clear()
-        self.watch.setEnabled(False)
 
     def addr(self):
+        if self.mode.currentIndex() == 1:
+            return ""
         d = self.device.currentText().strip()
         if not d:
             return ""
@@ -331,8 +401,9 @@ class Setup(QDialog):
         for w in (
             self.search,
             self.channels,
-            self.history,
             self.device,
+            self.mode,
+            self.vault,
             self.user,
             self.pw,
         ):
@@ -341,9 +412,7 @@ class Setup(QDialog):
 
         def work():
             try:
-                data = (
-                    discover() if cam is None else cam.list_sources(kind == "histórico")
-                )
+                data = discover() if cam is None else cam.list_sources()
                 self.results.put((kind, data, ""))
             except PermissionError:
                 self.results.put(
@@ -371,13 +440,13 @@ class Setup(QDialog):
         for w in (
             self.search,
             self.channels,
-            self.history,
             self.device,
+            self.mode,
+            self.vault,
             self.user,
             self.pw,
         ):
             w.setEnabled(True)
-        self.archive = kind == "histórico"
         if not items:
             self.msg.setText(
                 err
@@ -394,26 +463,12 @@ class Setup(QDialog):
             return
         for name, url in items:
             self.profiles.addItem(name, url)
-        self.watch.setEnabled(self.archive)
         self.choose(0)
-        self.msg.setText(
-            "Escolha a gravação e a hora de início."
-            if self.archive
-            else "Selecione o perfil desejado e salve o canal."
-        )
+        self.msg.setText("Escolha o canal, teste o vídeo e salve.")
 
     def choose(self, i):
-        if not self.archive and i >= 0:
+        if i >= 0:
             self.url.setText(self.profiles.itemData(i))
-
-    def play(self):
-        data = dict(
-            name=self.profiles.currentText(),
-            url=self.profiles.currentData(),
-            user=self.user.text(),
-            pw=self.pw.text(),
-        )
-        Player(self, data, self.start.dateTime().toPython().astimezone()).exec()
 
     def test_video(self):
         try:
@@ -599,10 +654,85 @@ class Tile(QFrame):
         )
 
 
+class MobileDialog(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Safe App • Android")
+        self.resize(510, 315)
+        self.session = None
+        b = QVBoxLayout(self)
+        b.addWidget(label("Assistir no Android", "title"))
+        b.addWidget(
+            label(
+                "Escolha o IP deste PC na rede de casa. No celular, abra Safe App e digite esse IP. A sessão compartilha todos os canais atuais, sem áudio.",
+                "sub",
+            )
+        )
+        self.ips = QComboBox()
+        for ip in QNetworkInterface.allAddresses():
+            if ip.toIPv4Address() and lan(ip.toString()):
+                self.ips.addItem(ip.toString())
+        self.ips.setEditable(True)
+        self.status = label("Ative somente em uma rede de confiança.", "sub")
+        self.status.setWordWrap(True)
+        self.code = label("", "logo")
+        self.go = btn("Iniciar sessão", self.begin, True)
+        self.allow = btn("Códigos iguais • autorizar", self.approve, True)
+        self.allow.hide()
+        b.addWidget(self.ips)
+        b.addWidget(self.status)
+        b.addWidget(self.code)
+        b.addLayout(row(btn("Encerrar", self.close), None, self.go, self.allow))
+        self.timer = tick(self, self.refresh)
+        self.finished.connect(self.shutdown)
+
+    def begin(self):
+        feeds = [
+            (s["name"], self.parent().tiles[s["id"]].feed) for s in self.parent().items
+        ]
+        if not 1 <= len(feeds) <= 32:
+            return alert(self, "Cadastre de 1 a 32 canais primeiro.")
+        try:
+            ip = self.ips.currentText().strip()
+            if not lan(ip):
+                raise ValueError
+            self.session = Viewer(ip, feeds)
+            self.session.start()
+        except Exception:
+            return alert(
+                self, "Confira o IP da rede local e a disponibilidade da porta 48765."
+            )
+        self.go.hide()
+        self.ips.setEnabled(False)
+
+    def approve(self):
+        if self.session and self.session.code:
+            self.session.approved.set()
+
+    def refresh(self):
+        v = self.session
+        if not v:
+            return
+        self.status.setText(v.status)
+        ask = bool(v.code and v.is_alive() and not v.approved.is_set())
+        self.allow.setVisible(ask)
+        self.code.setText(v.code if ask else "")
+        if not v.is_alive():
+            self.go.show()
+            self.ips.setEnabled(True)
+            self.session = None
+
+    def shutdown(self, *_):
+        if self.session:
+            self.session.close()
+        self.timer.stop()
+        self.deleteLater()
+
+
 class Home(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Safe App 0.2  •  Monitoramento local")
+        self.setWindowTitle("Safe App 0.3  •  Monitoramento local")
         self.resize(1160, 760)
         self.setMinimumSize(855, 560)
         self.tiles = {}
@@ -623,6 +753,7 @@ class Home(QWidget):
                 label("SAFE", "logo"),
                 self.live,
                 self.hist,
+                btn("Celular", self.open_mobile),
                 None,
                 self.count,
                 btn("+ Adicionar", self.setup, True),
@@ -711,6 +842,12 @@ class Home(QWidget):
         self.timer = tick(self, self.refresh, 125)
         self.storage_timer = tick(self, self.space, 5000)
         self.space()
+
+    def open_mobile(self):
+        if not self.items:
+            return alert(self, "Adicione uma câmera para assistir no celular.")
+        d = MobileDialog(self)
+        d.exec()
 
     def space(self):
         self.disk.setText(
