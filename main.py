@@ -1101,7 +1101,12 @@ class Home(QWidget):
         self.updating = False
         self.results = queue.Queue()
         self.update_btn = btn("Atualizar", self.upgrade)
-        self.update_btn.setToolTip("Verificar e instalar a nova versão. O app reinicia ao atualizar e interrompe a gravação por alguns instantes.")
+        self.update_btn.setShortcut("Ctrl+U")
+        self.update_btn.setAccessibleName("Atualizar Safe App")
+        self.update_status = label("", "sub")
+        self.update_status.setWordWrap(True)
+        self.update_status.hide()
+        self.update_btn.setToolTip("Ctrl+U • Verificar e instalar a versão assinada. O app reinicia ao atualizar e interrompe a gravação por alguns instantes.")
         logo = QIcon(str(APP_DIR / "SafeApp.ico"))
         self.setWindowIcon(logo)
         badge = QLabel()
@@ -1133,6 +1138,7 @@ class Home(QWidget):
                 btn("+ Câmeras", self.find_cameras, True),
             )
         )
+        b.addWidget(self.update_status)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         self.board = QWidget()
@@ -1396,17 +1402,18 @@ class Home(QWidget):
             return
         self.updating = True
         self.update_btn.setEnabled(False)
-        self.update_btn.setText("Verificando…")
+        self.update_status.setText(f"Safe App {updater.VERSION}   •   Verificando atualizações…")
+        self.update_status.show()
 
         def worker():
             try:
                 result = updater.update(APP_DIR)
-            except Exception:
-                result = None
+            except Exception as error:
+                result = updater.describe(error)
             self.results.put(result)
 
         threading.Thread(target=worker, daemon=True).start()
-        self.finish_upgrade()
+        QTimer.singleShot(250, self.finish_upgrade)
 
     def finish_upgrade(self):
         if self.results.empty() or QApplication.activeModalWidget():
@@ -1420,9 +1427,9 @@ class Home(QWidget):
             self.restart = True
             self.close()
         elif result is False:
-            QMessageBox.information(self, "Safe App", f"Você já usa a versão atual ({updater.VERSION}).")
+            self.update_status.setText(f"Safe App {updater.VERSION}   •   Nenhuma atualização disponível.")
         else:
-            alert(self, "Falha na atualização. Confira a conexão e a permissão de escrita na pasta do aplicativo.")
+            self.update_status.setText(result)
 
     def closeEvent(self, e):
         if self.updating:
