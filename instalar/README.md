@@ -1,16 +1,10 @@
-# Safe App • Windows portátil
+# Safe App • Distribuição para Windows suspensa
 
-## [Atualizar para 0.4.1](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/Atualizar-SafeApp.exe)
+## Atualizador 0.4.1 retirado em 30/12/2026
 
-Feche o Safe App 0.3 ou 0.4 e abra o atualizador. Ele procura a pasta portátil nas localizações comuns, guarda cópias dos módulos substituídos, cria um atalho com ícone e abre o programa. Se houver mais de uma cópia ou nenhuma for localizada, selecione a pasta com SafeApp.cmd e runtime. Mantenha a pasta no mesmo lugar para o atalho funcionar.
+Recebemos um relato de detecção de vírus e erro ao atualizar. A causa está em investigação. Não execute cópias baixadas nem restaure itens da quarentena. Mantenha a proteção ativa. Se executou o atualizador, faça uma verificação completa e consulte o [Histórico de Proteção](https://support.microsoft.com/pt-br/windows/security/windows-security/protection-history-in-the-windows-security-app).
 
-O atualizador é offline e exige uma instalação portátil existente. O executável não tem assinatura digital. Se o Windows indicar ameaça, mantenha o bloqueio. A substituição dos módulos foi testada com Mono. O atalho e a inicialização no Windows ainda precisam de validação.
-
-SHA-256 do executável `80101bcbd978a59a60de7b5af8940e410ad4b4b751e2daff58f44e5bbde6ddf4`
-
-![Safe App](barra.png)
-
-Para versões futuras, clique em **Atualizar**. O aplicativo consulta o manifesto deste repositório por HTTPS, confere o SHA-256 dos módulos e reinicia se instalar uma atualização. A gravação no PC é interrompida durante o reinício. O mecanismo depende da segurança do repositório e atende versões com o mesmo runtime e dependências.
+O aviso do aplicativo é genérico e não confirma a causa da falha. Preserve as gravações e cópias de segurança. Não publique credenciais, imagens privadas nem caminhos pessoais em relatos de erro.
 
 ## Instalador Windows 0.3.1 • Suspenso
 
