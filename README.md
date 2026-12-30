@@ -1,31 +1,14 @@
-# Safe App 0.3 • Windows x64 e visualizador Android
+# Safe App 0.4 • Windows e visualizador Android 0.3
 
-
-## Versão 0.3 • Uso em casa
-
-O Windows concentra os canais. O Android 8 ou mais recente funciona como monitor ao vivo na mesma rede, com um celular autorizado por vez. A câmera ou o NVR deve primeiro fornecer vídeo ao Windows. A versão Android ainda não abre câmeras diretamente, nem acessa gravações ou áudio. Não precisa receber senhas das câmeras.
-
-1. No PC, adicione os canais. Escolha **Buscar câmera ou canal ONVIF** ou **Endereço direto** para colar a URL RTSP sobre TCP ou HTTP MJPEG documentada. Se a imagem só aparece no app proprietário, confirme se o fabricante libera vídeo local. A busca ONVIF sozinha não testa RTSP.
-2. Quem possui um cofre privado compatível pode usar **Senhas locais**, importar o arquivo .safe e fornecer a chave uma vez. O Windows guarda uma cópia protegida pela conta local em %LOCALAPPDATA%\\SafeApp\\vault.dat. Escolha a entrada correta para cada aparelho. O app não experimenta combinações. Remover o cofre local não apaga senhas dos canais já cadastrados em devices.dat.
-3. Escolha **Testar vídeo**, feche a prévia e salve. Confirme a imagem no mosaico. Se o NVR apenas recebe vídeo, cadastre cada câmera acessível diretamente.
-4. No PC, abra **Celular**, selecione o IPv4 do PC na rede doméstica e clique em **Iniciar sessão**. Deixe a janela aberta. No celular conectado ao mesmo roteador, abra o Safe App, informe esse IP e toque em **Conectar**. Autorize no PC somente se as duas telas exibirem o mesmo código. O celular recebe todos os canais cadastrados no início da sessão.
-5. Toque na imagem para alternar entre um canal e a lista. A prévia móvel usa JPEG até 640 px no lado maior e até 5 fps. Os vídeos gravados no computador mantêm a resolução recebida. Ao sair do app ou encerrar a sessão no PC, inicie outra sessão para reconectar.
-6. Se não conectar, confirme IP, Wi-Fi sem isolamento e comunicação local TCP 48765. Não encaminhe essa porta para a internet. O modo é opcional, usa TLS com certificado temporário e exige conferência visual a cada sessão. Não compartilhe códigos. Recuse pedidos desconhecidos.
-
-Testes da revisão em Linux com simuladores e Qt fora da tela. 17 aprovações e um teste exclusivo do Windows pendente. Assinatura do APK verificada. Não há validação física de Android, Windows, câmeras ou NVR nesta revisão.
-Monitor local em português para acompanhar câmeras IP e canais de um gravador no mesmo painel. Esta versão prioriza vídeo. Não altera a configuração dos aparelhos nem formata discos.
-
-## Abrir
-
-Use a [página de instalação do Windows e Android](instalar/README.md). O instalador gráfico para Windows inclui o código do aplicativo e baixa as dependências na primeira execução. Não requer Python do sistema. A pasta do programa fica em `%LOCALAPPDATA%\SafeApp\app031` e o atalho fica na Área de Trabalho. Caso um teste falhe, veja `%LOCALAPPDATA%\SafeApp\instalacao.log`.
+[Atualizar a versão portátil](instalar/README.md)
 
 ## Primeira conexão
 
-1. Conecte o PC e a câmera à mesma rede doméstica, sem isolamento de clientes. Mantenha a configuração inicial do aparelho pelo app de fábrica.
-2. Abra **+ Adicionar → Buscar na rede**. A busca envia uma consulta multicast WS-Discovery e aguarda quatro segundos. Confira o IP no roteador ou no aplicativo da câmera. Só informe a conta local de vídeo ou ONVIF do dispositivo correto. Evite a senha da sua conta na nuvem.
-3. Se a busca vier vazia, digite o IPv4 local e a porta ONVIF, por exemplo 192.168.1.20:80, ou a URL completa do serviço. O caminho padrão é /onvif/device_service. Use a porta indicada pelo fabricante. Confira a data e a hora do aparelho se o login falhar.
-4. Clique em **Canais ao vivo**. Selecione o perfil, dê um nome, abra **Testar vídeo** e confira a imagem antes de clicar em **Salvar canal**. Para um mosaico mais leve, prefira o perfil secundário. O PC grava a mesma qualidade que recebe.
-5. Se tiver a URL RTSP ou HTTP MJPEG fornecida pelo fabricante, cole-a em **Endereço do vídeo ao vivo** e salve sem consultar ONVIF. Digite usuário e senha nos campos separados. Use IPv4 local, sem domínio. Não publique URLs privadas, tokens ou senhas em issues.
+1. Abra o Safe App na mesma rede das câmeras. Sem canais cadastrados ele inicia a busca ONVIF automaticamente. Para adicionar outros aparelhos clique em **+ Câmeras**.
+2. Selecione o dispositivo correto. A busca usa WS-Discovery e não envia senhas. Informe sua conta de vídeo local ou selecione uma senha pelo cofre. Clique em **Conectar e abrir canais**.
+3. O app reúne perfis com o mesmo identificador de origem, testa até quatro canais em paralelo e salva os que fornecerem imagem. Alguns NVRs não disponibilizam os canais para outros aplicativos.
+4. Se a lista ficar vazia, escolha **V380** ou **Yoosee**. Informe o IP local e os dados de vídeo. O app monta a URL RTSP. Para modelos com outro caminho ou porta, use **Configuração avançada**. Câmeras restritas à nuvem do fabricante não são compatíveis com esse modo.
+5. A gravação no PC é opcional. As prévias e o histórico remoto dependem dos canais e serviços oferecidos pelo aparelho.
 
 ## Como usar cada origem
 

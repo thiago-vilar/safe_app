@@ -30,7 +30,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QTimer, QDateTime, QUrl, QLockFile
 from PySide6.QtGui import QPixmap, QDesktopServices
-from devices import Camera, discover, endpoint
+from devices import Camera, discover, endpoint, nearby, camera_url, local
+import time
 from video import Feed
 from storage import ROOT, VIDEOS, load, save
 
@@ -729,10 +730,368 @@ class MobileDialog(QDialog):
         self.deleteLater()
 
 
+class Connect(QWidget):
+    def __init__(self, home):
+        super().__init__()
+        self.home = home
+        self.inbox = queue.Queue()
+        self.busy = False
+        self.host_url = ""
+        self.testing = []
+        self.scan_running = False
+        self.serial = 0
+        self.events = tick(self, self.poll, 100)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 8, 0, 8)
+        layout.setSpacing(18)
+        left, right = QFrame(), QFrame()
+        for frame in (left, right):
+            frame.setObjectName("tile")
+        layout.addWidget(left, 5)
+        layout.addWidget(right, 6)
+        a = QVBoxLayout(left)
+        b = QVBoxLayout(right)
+        for box in [a, b]:
+            box.setContentsMargins(20, 19, 20, 19)
+            box.setSpacing(12)
+        a.addLayout(
+            row(label("Na sua rede", "title"), None, btn("Atualizar", self.scan))
+        )
+        self.summary = label("", "sub")
+        self.summary.setWordWrap(True)
+        a.addWidget(self.summary)
+        self.devices = QListWidget()
+        self.devices.setSpacing(3)
+        self.devices.currentItemChanged.connect(self.select)
+        a.addWidget(self.devices, 1)
+        self.hint = label("", "sub")
+        self.hint.setWordWrap(True)
+        a.addWidget(self.hint)
+        b.addWidget(label("Conectar câmera", "title"))
+        self.mode = QComboBox()
+        self.mode.addItems(["Automático • câmera ou NVR", "V380 / V380 Pro", "Yoosee"])
+        self.mode.currentIndexChanged.connect(self.change)
+        b.addWidget(self.mode)
+        self.address = line("IP do aparelho, se não aparecer na lista")
+        self.address.textEdited.connect(self.edited)
+        self.address.setClearButtonEnabled(True)
+        self.name = line("Nome opcional")
+        b.addLayout(row(self.address, self.name))
+        self.user = line("Usuário local")
+        self.pw = line("Senha de vídeo")
+        self.pw.setEchoMode(QLineEdit.Password)
+        self.vault = btn("Senhas locais", self.pick_password)
+        b.addLayout(row(self.user, self.pw, self.vault))
+        self.help = label("", "sub")
+        self.help.setWordWrap(True)
+        b.addWidget(self.help)
+        self.rec = QCheckBox("Também gravar no computador")
+        self.low = QCheckBox("Usar vídeo leve")
+        b.addLayout(row(self.rec, self.low, None))
+        self.go = btn("Conectar", self.connect_camera, True)
+        b.addWidget(self.go)
+        self.msg = label("", "sub")
+        self.msg.setWordWrap(True)
+        b.addWidget(self.msg)
+        b.addStretch()
+        b.addLayout(row(btn("Configuração avançada", home.setup), None))
+        self.controls = [
+            self.mode,
+            self.address,
+            self.name,
+            self.user,
+            self.pw,
+            self.vault,
+            self.rec,
+            self.low,
+            self.devices,
+        ]
+        self.change()
+        self.pw.returnPressed.connect(self.connect_camera)
+
+    pick_password = Setup.pick_password
+
+    def invalidate(self, *_):
+        self.msg.setText("")
+
+    def change(self, *_):
+        i = self.mode.currentIndex()
+        self.low.setVisible(i != 0)
+        self.go.setText("Conectar e abrir canais" if i == 0 else "Conectar câmera")
+        self.help.setText(
+            [
+                "Selecione o aparelho e informe a conta local. O aplicativo escolhe o vídeo de cada canal e testa a imagem antes de salvar.",
+                "Confira no V380 se o vídeo local está habilitado. Este modo usa RTSP sem exigir ONVIF. Algumas câmeras-lâmpada só funcionam no app de fábrica.",
+                "No Yoosee, procure Configurações → Conexão NVR. Use o usuário e a senha de vídeo definidos na câmera.",
+            ][i]
+        )
+        self.invalidate()
+
+    def edited(self, *_):
+        self.host_url = ""
+        self.devices.clearSelection()
+        self.devices.setCurrentRow(-1)
+        self.invalidate()
+
+    def select(self, item, *_):
+        if not item or self.busy:
+            return
+        device = item.data(Qt.UserRole)
+        if not device:
+            return
+        if self.address.text() != urlsplit(device).hostname:
+            self.pw.clear()
+        self.host_url = device
+        self.address.setText(urlsplit(device).hostname)
+        self.name.setText(item.data(Qt.UserRole + 1) or "")
+        self.mode.setCurrentIndex(0)
+        self.msg.setText("Confira o aparelho selecionado antes de conectar.")
+
+    def scan(self):
+        if self.scan_running or self.busy:
+            return
+        self.scan_running = True
+        self.devices.clear()
+        self.summary.setText("Buscando câmeras e gravadores…")
+        self.hint.setText("Os aparelhos que anunciarem vídeo na rede aparecerão aqui.")
+        ips = [
+            ip.toString()
+            for ip in QNetworkInterface.allAddresses()
+            if ip.toIPv4Address() and lan(ip.toString())
+        ]
+        self.ips = ips
+        q = self.inbox
+
+        def work():
+            try:
+                nearby(ips, lambda url, name: q.put(("device", (url, name))))
+                q.put(("done", True))
+            except Exception:
+                q.put(("done", False))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def connect_camera(self):
+        if self.busy:
+            return
+        i = self.mode.currentIndex()
+        try:
+            ip = local(self.address.text().strip())
+            if not lan(ip):
+                raise ValueError
+        except ValueError:
+            self.msg.setText(
+                "Selecione um aparelho ou informe o IP local exibido pelo roteador."
+            )
+            return
+        device = self.host_url or (
+            f"http://{ip}/onvif/device_service" if i == 0 else ""
+        )
+        if not self.user.text().strip() and self.pw.text():
+            self.msg.setText("Informe o usuário local correspondente à senha.")
+            return
+        self.busy = True
+        self.serial += 1
+        serial = self.serial
+        self.go.setEnabled(False)
+        for w in self.controls:
+            w.setEnabled(False)
+        self.msg.setText("Consultando os canais…" if not i else "Testando o vídeo…")
+        title = self.name.text().strip() or (
+            ["Câmera", "V380", "Yoosee"][i] + " · " + ip.split(".")[-1]
+        )
+        self.config = dict(
+            name=title,
+            device=device,
+            user=self.user.text().strip(),
+            pw=self.pw.text(),
+            record=self.rec.isChecked(),
+        )
+        if i:
+            url = camera_url(["", "V380", "Yoosee"][i], ip, self.low.isChecked())
+            self.begin([(title, url)])
+            return
+        config = self.config.copy()
+        q = self.inbox
+
+        def query():
+            try:
+                cam = Camera(device, config["user"], config["pw"])
+                with cam.http:
+                    entries = cam.list_sources(grouped=True)
+                q.put(("channels", (serial, entries, "")))
+            except PermissionError:
+                q.put(
+                    (
+                        "channels",
+                        (
+                            serial,
+                            [],
+                            "Acesso negado. Confira o usuário e a senha de vídeo no aparelho.",
+                        ),
+                    )
+                )
+            except Exception:
+                q.put(
+                    (
+                        "channels",
+                        (
+                            serial,
+                            [],
+                            "Sem resposta ONVIF. Escolha V380 ou Yoosee para usar vídeo direto, ou confira a porta nas opções avançadas.",
+                        ),
+                    )
+                )
+
+        threading.Thread(target=query, daemon=True).start()
+
+    def begin(self, entries):
+        if not entries:
+            return self.finish(
+                "Nenhum canal de vídeo foi publicado. Tente o modo da marca."
+            )
+        known = {s["url"] for s in self.home.items}
+        self.testing = []
+        self.accepted = []
+        self.failures = []
+        self.waiting = []
+        for n, (profile, url) in enumerate(entries, 1):
+            if url in known:
+                continue
+            known.add(url)
+            title = self.config["name"]
+            if len(entries) > 1:
+                title += f" • {n:02} {profile[:20]}"
+            self.waiting.append(
+                dict(self.config, name=title, id=uuid.uuid4().hex, url=url)
+            )
+        if not self.waiting:
+            return self.finish("Esses canais já estão no painel Ao vivo.")
+        self.total = len(self.waiting)
+        self.step()
+
+    def step(self):
+        for pair in list(self.testing):
+            s, f, started = pair
+            if (
+                f.image is not None
+                or not f.is_alive()
+                or time.monotonic() - started > 24
+            ):
+                f.stop.set()
+                self.testing.remove(pair)
+                if f.image is not None:
+                    self.accepted.append(s)
+                else:
+                    self.failures.append(f.state)
+        while self.waiting and len(self.testing) < 4:
+            s = self.waiting.pop(0)
+            f = Feed(s)
+            f.start()
+            self.testing.append((s, f, time.monotonic()))
+        if self.testing:
+            self.msg.setText(
+                f"Testando vídeo • {len(self.accepted)} de {self.total} com imagem"
+            )
+            return
+        if not self.accepted:
+            if "Acesso negado" in self.failures:
+                return self.finish("Acesso negado. Confira a conta e a senha de vídeo.")
+            return self.finish(
+                "Sem imagem. Confira o IP, a rede e se a câmera permite vídeo local. Tente vídeo leve ou a configuração avançada."
+            )
+        added = len(self.accepted)
+        self.accepted.sort(key=lambda item: item["name"])
+        self.home.items.extend(self.accepted)
+        self.home.persist()
+        self.finish("")
+        self.pw.clear()
+        self.name.clear()
+        self.address.clear()
+        self.host_url = ""
+        self.devices.setCurrentRow(-1)
+        self.home.layout_tiles()
+        if self.failures:
+            alert(
+                self,
+                f"{added} de {self.total} canais com imagem. Os demais não foram salvos.",
+            )
+
+    def finish(self, message):
+        self.busy = False
+        self.go.setEnabled(True)
+        self.config = {}
+        for w in self.controls:
+            w.setEnabled(True)
+        self.msg.setText(message)
+
+    def cancel(self):
+        self.serial += 1
+        for _, feed, _ in self.testing:
+            feed.stop.set()
+        self.testing = []
+        self.waiting = []
+        self.config = {}
+        self.accepted = []
+        self.pw.clear()
+        self.finish("")
+
+    def poll(self):
+        while not self.inbox.empty():
+            kind, data = self.inbox.get()
+            if kind == "device":
+                url, title = data
+                item = QListWidgetItem(
+                    (title or "Dispositivo ONVIF")
+                    + "     •     "
+                    + urlsplit(url).netloc
+                )
+                item.setData(Qt.UserRole, url)
+                item.setData(Qt.UserRole + 1, title)
+                self.devices.addItem(item)
+                self.summary.setText(f"Encontrados até agora: {self.devices.count()}")
+            elif kind == "done":
+                self.scan_running = False
+                n = self.devices.count()
+                self.summary.setText(
+                    (
+                        "1 aparelho encontrado"
+                        if n == 1
+                        else f"{n} aparelhos encontrados"
+                    )
+                    if n
+                    else "Nenhuma resposta ONVIF"
+                    if data
+                    else "A rede não respondeu à busca"
+                )
+                if (
+                    n == 1
+                    and not self.address.text()
+                    and not self.pw.text()
+                    and not self.busy
+                    and self.mode.currentIndex() == 0
+                ):
+                    self.devices.setCurrentRow(0)
+                self.hint.setText(
+                    "Escolha um aparelho da lista. A busca não envia senhas."
+                    if n
+                    else "Confira se o PC e as câmeras estão na mesma rede. Para V380 ou Yoosee, selecione a marca ao lado e informe o IP indicado no roteador."
+                )
+            elif kind == "channels":
+                serial, entries, err = data
+                if serial == self.serial:
+                    if err:
+                        self.finish(err)
+                    else:
+                        self.begin(entries)
+        if self.testing:
+            self.step()
+
+
 class Home(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Safe App 0.3  •  Monitoramento local")
+        self.setWindowTitle("Safe App 0.4  •  Monitoramento local")
         self.resize(1160, 760)
         self.setMinimumSize(855, 560)
         self.tiles = {}
@@ -756,7 +1115,7 @@ class Home(QWidget):
                 btn("Celular", self.open_mobile),
                 None,
                 self.count,
-                btn("+ Adicionar", self.setup, True),
+                btn("+ Câmeras", self.find_cameras, True),
             )
         )
         scroll = QScrollArea()
@@ -767,20 +1126,7 @@ class Home(QWidget):
         self.grid.setSpacing(12)
         scroll.setWidget(self.board)
         self.stack.addWidget(scroll)
-        self.empty = QWidget()
-        z = QVBoxLayout(self.empty)
-        z.addStretch()
-        for t, style in [
-            ("Conecte sua primeira câmera", "title"),
-            ("Busque câmeras ONVIF e canais do NVR ou use um endereço RTSP.", "sub"),
-        ]:
-            title = label(t, style)
-            title.setAlignment(Qt.AlignCenter)
-            z.addWidget(title)
-        z.addLayout(
-            row(None, btn("Buscar ou adicionar câmera", self.setup, True), None)
-        )
-        z.addStretch()
+        self.empty = Connect(self)
         self.history = QWidget()
         h = QVBoxLayout(self.history)
         h.addWidget(label("Histórico de vídeo", "title"))
@@ -842,6 +1188,14 @@ class Home(QWidget):
         self.timer = tick(self, self.refresh, 125)
         self.storage_timer = tick(self, self.space, 5000)
         self.space()
+        if not self.items:
+            self.empty.scan()
+
+    def find_cameras(self):
+        self.stack.setCurrentIndex(2)
+        self.live.setChecked(False)
+        self.hist.setChecked(False)
+        self.empty.scan()
 
     def open_mobile(self):
         if not self.items:
@@ -855,6 +1209,8 @@ class Home(QWidget):
         )
 
     def page(self, index):
+        if self.stack.currentIndex() == 2 and (self.items or index):
+            self.empty.cancel()
         self.stack.setCurrentIndex(2 if index == 0 and not self.items else index)
         self.live.setChecked(index == 0)
         self.hist.setChecked(index == 1)
@@ -887,6 +1243,8 @@ class Home(QWidget):
             alert(self, "Falha ao salvar a configuração neste computador.")
 
     def setup(self, s=None):
+        if self.empty.busy:
+            return
         d = Setup(self, s)
         if d.exec():
             if s:
@@ -913,7 +1271,9 @@ class Home(QWidget):
     def refresh(self):
         self.jobs = [job for job in self.jobs if job.is_alive()]
         online = sum(t.feed.active for t in self.tiles.values())
-        self.count.setText(f"{online} de {len(self.items)} online")
+        self.count.setText(
+            f"{online} de {len(self.items)} online" if self.items else ""
+        )
         if self.stack.currentIndex() == 0:
             for t in self.tiles.values():
                 t.refresh()
@@ -1017,6 +1377,7 @@ class Home(QWidget):
                 alert(self, "Falha ao exportar a cópia.")
 
     def closeEvent(self, e):
+        self.empty.cancel()
         for job in self.jobs:
             job.stop.set()
         self.timer.stop()

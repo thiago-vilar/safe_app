@@ -44,24 +44,101 @@ def login(url, user, pw):
     ).geturl()
 
 
-def discover():
+def probe():
     msg = f"""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl"><s:Header><a:MessageID>urn:uuid:{uuid.uuid4()}</a:MessageID><a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To><a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action></s:Header><s:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></s:Body></s:Envelope>"""
+    return msg.encode()
+
+
+import select
+from contextlib import ExitStack
+from urllib.parse import unquote
+
+
+def parse_announcements(data, ip):
+    root = ET.fromstring(data)
+    for match in root.iterfind(".//{*}ProbeMatch"):
+        scopes = val(match, "Scopes").split()
+        title = next(
+            (
+                unquote(s.split("/name/", 1)[1]).replace("_", " ")[:40]
+                for s in scopes
+                if "/name/" in s
+            ),
+            "",
+        )
+        for address in val(match, "XAddrs").split():
+            if address.startswith(("http://", "https://")):
+                try:
+                    yield endpoint(address, ip), title
+                except ValueError:
+                    continue
+
+
+def nearby(interfaces, emit, seconds=4):
+    """Listen for standards-based WS-Discovery replies. No credentials or unicast probes."""
     found = set()
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(0.4)
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
-        sock.sendto(msg.encode(), ("239.255.255.250", 3702))
-        end = time.monotonic() + 4
-        while time.monotonic() < end:
+    with ExitStack() as stack:
+        sockets = []
+        for ip in interfaces or ["0.0.0.0"]:
             try:
-                raw, (ip, _) = sock.recvfrom(65535)
-                for node in ET.fromstring(raw).iterfind(".//{*}XAddrs"):
-                    for url in (node.text or "").split():
-                        if url.startswith(("http://", "https://")):
-                            found.add(endpoint(url, ip))
-            except (TimeoutError, ValueError, ET.ParseError):
+                sock = stack.enter_context(
+                    socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                )
+                sock.bind((ip, 0))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+                sock.setsockopt(
+                    socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip)
+                )
+                sock.sendto(probe(), ("239.255.255.250", 3702))
+                sockets.append(sock)
+            except OSError:
                 continue
-    return sorted(found)
+        if not sockets:
+            raise OSError
+        end = time.monotonic() + seconds
+        second = False
+        while time.monotonic() < end:
+            if not second and time.monotonic() > end - seconds / 2:
+                second = True
+                for sock in sockets:
+                    try:
+                        sock.sendto(probe(), ("239.255.255.250", 3702))
+                    except OSError:
+                        pass
+            for sock in select.select(sockets, [], [], 0.25)[0]:
+                try:
+                    raw, (ip, _) = sock.recvfrom(65535)
+                    for device, title in parse_announcements(raw, ip):
+                        if device not in found and len(found) < 128:
+                            found.add(device)
+                            emit(device, title)
+                except (ValueError, ET.ParseError, OSError):
+                    continue
+    return len(found)
+
+
+def discover():
+    urls = []
+    nearby([], lambda url, _: urls.append(url))
+    return sorted(urls)
+
+
+def camera_url(model, ip, small=False):
+    host = local(ip.strip())
+    paths = {"V380": ("/live/ch00_1", "/live/ch00_0"), "Yoosee": ("/onvif1", "/onvif2")}
+    return f"rtsp://{host}:554" + paths[model][int(small)]
+
+
+def preferred(profiles):
+    """Prefer one high-resolution stream per physical source; no guessed channel IDs."""
+    by_source = {}
+    for label, url, source, pixels in profiles:
+        key = source or url
+        if key not in by_source or pixels > by_source[key][2]:
+            by_source[key] = (label, url, pixels)
+    return list(
+        dict((url, (label, url)) for label, url, _ in by_source.values()).values()
+    )
 
 
 NS = {
@@ -116,7 +193,7 @@ class Camera:
             raise ValueError
         return root
 
-    def list_sources(self, archive=False):
+    def list_sources(self, archive=False, grouped=False):
         root = self.call("device", "GetCapabilities", "<m:Category>All</m:Category>")
         for k in ("media", "recording", "replay"):
             node = root.find(".//{*}" + k.capitalize())
@@ -159,9 +236,21 @@ class Camera:
                         setup + f"<m:ProfileToken>{escape(token)}</m:ProfileToken>",
                     )
                 url = endpoint(val(info, "Uri"), self.ip)
-                result.append((f"{name} · {token}" if name != token else token, url))
+                if grouped and not archive:
+                    width = val(item, "Width")
+                    height = val(item, "Height")
+                    resolution = (
+                        int(width) * int(height)
+                        if width.isdigit() and height.isdigit()
+                        else 0
+                    )
+                    result.append((name, url, val(item, "SourceToken"), resolution))
+                else:
+                    result.append(
+                        (f"{name} · {token}" if name != token else token, url)
+                    )
             except PermissionError:
                 raise
             except (ValueError, requests.RequestException, ET.ParseError):
                 continue
-        return result
+        return preferred(result) if grouped and not archive else result
