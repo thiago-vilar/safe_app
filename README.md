@@ -1,6 +1,6 @@
-# Safe App • Windows x64
+# Safe App 0.2 • Windows x64
 
-Monitor local em português para acompanhar câmeras IP e canais de um gravador no mesmo painel. Esta primeira versão prioriza vídeo. Não altera a configuração dos aparelhos nem formata discos.
+Monitor local em português para acompanhar câmeras IP e canais de um gravador no mesmo painel. Esta versão prioriza vídeo. Não altera a configuração dos aparelhos nem formata discos.
 
 ## Abrir
 
@@ -12,7 +12,7 @@ Monitor local em português para acompanhar câmeras IP e canais de um gravador 
 1. Conecte o PC e a câmera à mesma rede doméstica, sem isolamento de clientes. Mantenha a configuração inicial do aparelho pelo app de fábrica.
 2. Abra **+ Adicionar → Buscar na rede**. A busca envia uma consulta multicast WS-Discovery e aguarda quatro segundos. Confira o IP no roteador ou no aplicativo da câmera. Só informe a conta local de vídeo ou ONVIF do dispositivo correto. Evite a senha da sua conta na nuvem.
 3. Se a busca vier vazia, digite o IPv4 local e a porta ONVIF, por exemplo 192.168.1.20:80, ou a URL completa do serviço. O caminho padrão é /onvif/device_service. Use a porta indicada pelo fabricante. Confira a data e a hora do aparelho se o login falhar.
-4. Clique em **Canais ao vivo**. Selecione o perfil, dê um nome e clique em **Salvar canal**. Para um mosaico mais leve, prefira o perfil secundário. O PC grava a mesma qualidade que recebe.
+4. Clique em **Canais ao vivo**. Selecione o perfil, dê um nome, abra **Testar vídeo** e confira a imagem antes de clicar em **Salvar canal**. Para um mosaico mais leve, prefira o perfil secundário. O PC grava a mesma qualidade que recebe.
 5. Se tiver a URL RTSP ou HTTP MJPEG fornecida pelo fabricante, cole-a em **Endereço do vídeo ao vivo** e salve sem consultar ONVIF. Digite usuário e senha nos campos separados. Use IPv4 local, sem domínio. Não publique URLs privadas, tokens ou senhas em issues.
 
 ## Como usar cada origem
@@ -38,3 +38,10 @@ Monitor local em português para acompanhar câmeras IP e canais de um gravador 
 ## Testes
 
 Execute python -m unittest -v com as dependências instaladas ou runtime\python.exe -m unittest -v no pacote portátil. Os simuladores locais exercitam quatro fluxos, MKV, reprodução, SOAP e RTSP com horário. A validação de DPAPI requer Windows. O teste não acessa câmeras reais.
+
+## Revisão 0.2
+
+- Teste de imagem antes do cadastro, conferência de IPv4 entre ONVIF e vídeo e aviso ao alterar o IP do serviço.
+- A tela de histórico consulta cartão ou NVR em uma janela própria, sem editar o canal. A pasta do PC é lida em segundo plano com páginas de 200 itens.
+- Ajustes em perda de sinal, erros de autenticação e posição de reprodução. A visualização ampliada limpa a última imagem quando o canal é marcado como desconectado.
+- Testes locais em Linux com Qt sem monitor. Dez passaram, um exclusivo do Windows foi pulado. Não houve validação com o ST-8177, Yoosee, V380, redes domésticas reais ou execução nativa no Windows. Confirme o funcionamento no seu equipamento antes de depender das gravações.

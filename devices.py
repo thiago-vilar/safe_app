@@ -159,7 +159,7 @@ class Camera:
                         setup + f"<m:ProfileToken>{escape(token)}</m:ProfileToken>",
                     )
                 url = endpoint(val(info, "Uri"), self.ip)
-                result.append((f"{name} · {token}", url))
+                result.append((f"{name} · {token}" if name != token else token, url))
             except PermissionError:
                 raise
             except (ValueError, requests.RequestException, ET.ParseError):

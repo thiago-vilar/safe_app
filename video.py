@@ -117,6 +117,8 @@ class Recorder:
             os.replace(self.path, self.path.with_suffix(""))
 
     def write(self, pkt):
+        if pkt.pts is None:
+            return
         if pkt.is_keyframe and time.monotonic() - self.started >= 60:
             self.close()
         if not self.output:
@@ -132,8 +134,6 @@ class Recorder:
             self.target = self.output.add_stream_from_template(pkt.stream)
             self.origin = pkt.dts if pkt.dts is not None else pkt.pts or 0
             self.started = time.monotonic()
-        if pkt.pts is None:
-            return
         pkt.pts -= self.origin
         if pkt.dts is not None:
             pkt.dts -= self.origin
@@ -168,9 +168,16 @@ class Feed(threading.Thread):
             except Exception as ex:
                 self.state = (
                     "Acesso negado"
-                    if "401" in str(ex) or "403" in str(ex)
+                    if isinstance(
+                        ex,
+                        (av.error.HTTPUnauthorizedError, av.error.HTTPForbiddenError),
+                    )
+                    or "401 Unauthorized" in str(ex)
+                    or "403 Forbidden" in str(ex)
                     else "Sem vídeo · verifique endereço e protocolo"
                 )
+            if self.active:
+                retry = 1
             self.active = False
             if self.folder is None or self.state == "Acesso negado":
                 return
@@ -199,8 +206,10 @@ class Feed(threading.Thread):
             ) as video:
                 stream = video.streams.video[0]
                 self.duration = (video.duration or 0) / av.time_base
+                initial = (video.start_time or 0) / av.time_base
+                self.position = self.offset
                 if self.offset:
-                    video.seek(int(self.offset * av.time_base))
+                    video.seek(int((initial + self.offset) * av.time_base))
                 rec = Recorder(self.folder)
                 last = 0
                 try:
@@ -229,7 +238,7 @@ class Feed(threading.Thread):
                                 rec.close()
                         for frame in frames:
                             if s.get("file"):
-                                pos = float(frame.time or 0)
+                                pos = max(0, float(frame.time or 0) - initial)
                                 if pos < self.offset:
                                     continue
                                 while self.paused.is_set():
@@ -257,5 +266,9 @@ class Feed(threading.Thread):
                             self.active = True
                             self.state = f"{frame.width} × {frame.height}"
                 finally:
-                    rec.close()
                     self.recording = False
+                    try:
+                        rec.close()
+                    except Exception:
+                        self.error = "Não foi possível finalizar o vídeo"
+                        self.record = False

@@ -1,5 +1,6 @@
 import sys, uuid, threading, queue, shutil
 from pathlib import Path
+from urllib.parse import urlsplit
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
@@ -120,13 +121,30 @@ class Player(QDialog):
     def __init__(self, parent, source, start=None, live=None):
         super().__init__(parent)
         self.setWindowTitle(source["name"])
-        self.resize(980, 620)
+        self.resize(980, 642)
         self.s = source
+
         self.live = live
         box = QVBoxLayout(self)
         self.pic = screen()
+        box.addLayout(
+            row(
+                label(source["name"], "title"),
+                None,
+                label(
+                    "Arquivo local"
+                    if source.get("file")
+                    else "Reprodução remota · confira o horário na imagem"
+                    if start
+                    else "Vídeo ao vivo",
+                    "sub",
+                ),
+            )
+        )
         box.addWidget(self.pic, 1)
         self.info = label("", "sub")
+        self.info.setWordWrap(True)
+        self.info.setMinimumWidth(200)
         self.bar = QSlider(Qt.Horizontal)
         self.bar.sliderReleased.connect(self.seek)
         self.pause = btn("Pausar", self.toggle)
@@ -157,7 +175,7 @@ class Player(QDialog):
 
     def seek(self):
         self.feed.stop.set()
-        self.feed = Feed(self.s, offset=self.bar.value())
+        self.feed = Feed(self.s, offset=self.bar.value() / 1000)
         self.feed.start()
         self.pause.setText("Pausar")
 
@@ -171,22 +189,26 @@ class Player(QDialog):
 
     def refresh(self):
         f = self.feed
-        show_image(self.pic, f.image)
+        if f.image is not None and (f.active or self.s.get("file")):
+            show_image(self.pic, f.image)
+        else:
+            self.pic.setText(f.state)
+        self.pause.setEnabled(f.is_alive())
         self.info.setText(
             f.state
             + (
-                f"   •   {int(f.position)} / {int(f.duration)} s"
+                f"   •   {f.position:.1f} / {f.duration:.1f} s"
                 if self.s.get("file")
                 else ""
             )
         )
         if not self.bar.isSliderDown():
-            self.bar.setRange(0, int(f.duration))
-            self.bar.setValue(int(f.position))
+            self.bar.setRange(0, int(f.duration * 1000))
+            self.bar.setValue(int(f.position * 1000))
 
     def snap(self):
         im = self.feed.image
-        if im is None:
+        if im is None or (not self.s.get("file") and not self.feed.active):
             return
         path, _ = QFileDialog.getSaveFileName(
             self, "Salvar imagem", "captura.png", "PNG (*.png)"
@@ -199,7 +221,7 @@ class Setup(QDialog):
     def __init__(self, parent, item=None):
         super().__init__(parent)
         self.setWindowTitle("Conexão local")
-        self.resize(660, 590)
+        self.resize(730, 600)
         self.item = item or {}
         s = self.item
         b = QVBoxLayout(self)
@@ -263,6 +285,7 @@ class Setup(QDialog):
             row(
                 None,
                 btn("Cancelar", self.reject),
+                btn("Testar vídeo", self.test_video),
                 btn("Salvar canal", self.submit, True),
             )
         )
@@ -271,6 +294,8 @@ class Setup(QDialog):
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
         self.device.editTextChanged.connect(self.invalidate)
+        self.user.textEdited.connect(self.invalidate)
+        self.pw.textEdited.connect(self.invalidate)
         self.archive = False
 
     def invalidate(self, *_):
@@ -292,6 +317,16 @@ class Setup(QDialog):
             )
         except Exception:
             return alert(self, "Informe o IPv4 local ou a URL ONVIF correta.")
+        if (
+            cam is not None
+            and self.item.get("device")
+            and urlsplit(self.item["device"]).hostname != cam.ip
+            and self.pw.text()
+            and not confirm(
+                self, "O IP mudou. Usar as credenciais neste novo aparelho?"
+            )
+        ):
+            return
         self.invalidate()
         for w in (
             self.search,
@@ -380,16 +415,39 @@ class Setup(QDialog):
         )
         Player(self, data, self.start.dateTime().toPython().astimezone()).exec()
 
+    def test_video(self):
+        try:
+            url = endpoint(self.url.text())
+            self.check_host(url)
+        except ValueError:
+            return alert(
+                self, "Confira a URL de vídeo e use o mesmo IP do aparelho ONVIF."
+            )
+        Player(
+            self,
+            dict(
+                name=self.name.text().strip() or "Teste de conexão",
+                url=url,
+                user=self.user.text(),
+                pw=self.pw.text(),
+            ),
+        ).exec()
+
+    def check_host(self, url):
+        if self.addr() and urlsplit(self.addr()).hostname != urlsplit(url).hostname:
+            raise ValueError
+
     def submit(self):
         try:
             url = endpoint(self.url.text())
             device = self.addr()
+            self.check_host(url)
             if not self.name.text().strip():
                 raise ValueError
         except Exception:
             return alert(
                 self,
-                "Informe nome e URL de vídeo com IPv4 local. Use os campos separados para usuário e senha.",
+                "Informe nome e URL de vídeo com o mesmo IPv4 local do aparelho. Use os campos separados para usuário e senha.",
             )
         self.value = dict(
             id=self.item.get("id", uuid.uuid4().hex),
@@ -403,6 +461,85 @@ class Setup(QDialog):
         self.accept()
 
 
+class Archive(QDialog):
+    """Read-only view of tracks offered by the remote appliance."""
+
+    def __init__(self, parent, s):
+        super().__init__(parent)
+        self.s = s
+        self.setWindowTitle("Gravações no aparelho")
+        self.resize(655, 300)
+        b = QVBoxLayout(self)
+        b.addWidget(label("Cartão ou SSD do NVR", "title"))
+        b.addWidget(
+            label(s["name"] + "   •   " + str(urlsplit(s["device"]).hostname), "sub")
+        )
+        self.track = QComboBox()
+        self.start = QDateTimeEdit(QDateTime.currentDateTime().addSecs(-3600))
+        self.start.setCalendarPopup(True)
+        self.start.setDisplayFormat("dd/MM/yyyy HH:mm:ss")
+        b.addWidget(label("Gravação disponível no aparelho"))
+        b.addWidget(self.track)
+        b.addLayout(row(label("Início no horário deste PC"), self.start))
+        self.msg = label("Consultando serviços de gravação…", "sub")
+        self.msg.setWordWrap(True)
+        b.addWidget(self.msg)
+        self.play = btn("Reproduzir", self.playback, True)
+        self.play.setEnabled(False)
+        b.addLayout(row(None, btn("Fechar", self.close), self.play))
+        self.results = queue.Queue()
+        self.timer = tick(self, self.receive)
+        threading.Thread(target=self.query, daemon=True).start()
+
+    def query(self):
+        try:
+            entries = Camera(
+                self.s["device"], self.s["user"], self.s["pw"]
+            ).list_sources(True)
+            self.results.put(
+                (
+                    entries,
+                    "O aparelho não ofereceu gravações RTSP. Confira os serviços ONVIF Recording e Replay.",
+                )
+            )
+        except PermissionError:
+            self.results.put(
+                (
+                    [],
+                    "A conta local não teve acesso. Confira as permissões e o relógio do aparelho.",
+                )
+            )
+        except Exception:
+            self.results.put(
+                (
+                    [],
+                    "Consulta indisponível. Verifique a rede e o suporte a ONVIF Recording e Replay. Você pode abrir um arquivo exportado.",
+                )
+            )
+
+    def receive(self):
+        if self.results.empty():
+            return
+        self.timer.stop()
+        entries, msg = self.results.get()
+        for name, url in entries:
+            if url.startswith("rtsp://"):
+                self.track.addItem(name, url)
+        self.play.setEnabled(self.track.count() > 0)
+        self.msg.setText(
+            "Recurso experimental. Selecione o canal correto e confira o horário na imagem."
+            if self.track.count()
+            else msg
+        )
+
+    def playback(self):
+        Player(
+            self,
+            dict(self.s, url=self.track.currentData(), name=self.track.currentText()),
+            self.start.dateTime().toPython().astimezone(),
+        ).exec()
+
+
 class Tile(QFrame):
     def __init__(self, app, s):
         super().__init__()
@@ -412,7 +549,7 @@ class Tile(QFrame):
         b = QVBoxLayout(self)
         self.status = label("", "sub")
         self.status.setWordWrap(True)
-        self.status.setMinimumWidth(118)
+        self.status.setMinimumWidth(182)
         self.rec = btn("Gravar", lambda: app.record(self, s))
         self.rec.setCheckable(True)
         self.rec.setChecked(self.feed.record)
@@ -465,7 +602,7 @@ class Tile(QFrame):
 class Home(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Safe App  •  Monitoramento local")
+        self.setWindowTitle("Safe App 0.2  •  Monitoramento local")
         self.resize(1160, 760)
         self.setMinimumSize(855, 560)
         self.tiles = {}
@@ -520,8 +657,15 @@ class Home(QWidget):
         self.date = line("Data · AAAA-MM-DD")
         self.list = QListWidget()
         self.list.itemDoubleClicked.connect(lambda _: self.open_selected())
-        self.filter.activated.connect(lambda _: self.refresh_history())
-        self.date.textChanged.connect(lambda _: self.refresh_history())
+        self.files = []
+        self.scan = queue.Queue()
+        self.serial = 0
+        self.scan_timer = tick(self, self.receive_files, 200)
+        self.filter.currentIndexChanged.connect(self.filter_history)
+        self.summary = label("", "sub")
+        self.more = btn("Mais 200", self.more_files)
+        self.more.hide()
+        self.date.textChanged.connect(self.filter_history)
         h.addLayout(
             row(
                 self.filter,
@@ -530,6 +674,7 @@ class Home(QWidget):
                 btn("Abrir arquivo do cartão", self.file),
             )
         )
+        h.addLayout(row(self.summary, None, self.more))
         h.addWidget(self.list)
         h.addLayout(
             row(
@@ -637,33 +782,72 @@ class Home(QWidget):
                 t.refresh()
 
     def refresh_history(self):
+        self.serial += 1
+        self.summary.setText("Lendo pasta de vídeos…")
+
+        def collect(serial):
+            try:
+                paths = sorted(
+                    VIDEOS.glob("*/*.mkv"), key=lambda p: p.name, reverse=True
+                )
+            except OSError:
+                paths = None
+            self.scan.put((serial, paths))
+
+        threading.Thread(target=collect, args=(self.serial,), daemon=True).start()
+
+    def receive_files(self):
+        while not self.scan.empty():
+            serial, paths = self.scan.get()
+            if serial != self.serial:
+                continue
+            if paths is None:
+                self.summary.setText("Pasta de vídeos indisponível.")
+                continue
+            self.files = paths
+            self.filter_history()
+
+    def filter_history(self, *_):
         self.list.clear()
+        uid = self.filter.currentData()
+        prefix = self.date.text().strip()
+        self.matches = [
+            p
+            for p in self.files
+            if (not uid or p.parent.name == uid) and p.name.startswith(prefix)
+        ]
+        self.more_files()
+        if self.list.count():
+            self.list.setCurrentRow(0)
+
+    def more_files(self):
         names = {s["id"]: s["name"] for s in self.items}
-        for path in sorted(VIDEOS.glob("*/*.mkv"), key=lambda p: p.name, reverse=True):
+        begin = self.list.count()
+        for path in self.matches[begin : begin + 200]:
             uid = path.parent.name
-            if self.filter.currentData() and uid != self.filter.currentData():
-                continue
-            if not path.name.startswith(self.date.text().strip()):
-                continue
-            i = QListWidgetItem(
-                path.name[:10]
-                + "   "
-                + path.name[11:19].replace("-", ":")
-                + "     •     "
-                + names.get(uid, uid[:8])
-            )
-            i.setData(Qt.UserRole, str(path))
-            self.list.addItem(i)
-        if not self.list.count():
-            self.list.addItem(
-                "Sem vídeos finalizados para esse filtro. Os blocos fecham após cerca de um minuto."
-            )
+            text = f"{path.name[:10]}     {path.name[11:19].replace('-', ':')}      •      {names.get(uid, uid[:8])}"
+            item = QListWidgetItem(text)
+            item.setData(Qt.UserRole, str(path))
+            self.list.addItem(item)
+        self.more.setVisible(self.list.count() < len(self.matches))
+        self.summary.setText(
+            f"{self.list.count()} de {len(self.matches)} vídeos neste PC"
+            if self.matches
+            else "Sem arquivos finalizados. A gravação é dividida em blocos de cerca de um minuto."
+        )
 
     def archive(self):
         s = next((s for s in self.items if s["id"] == self.filter.currentData()), None)
         if not s:
             return alert(self, "Selecione uma câmera ou canal no filtro.")
-        self.setup(s)
+        if not s.get("device"):
+            return alert(
+                self,
+                "Este canal só tem URL de vídeo. Em Configurar, informe o endereço ONVIF para consultar o aparelho.",
+            )
+        d = Archive(self, s)
+        d.exec()
+        d.deleteLater()
 
     def file(self):
         p, _ = QFileDialog.getOpenFileName(
