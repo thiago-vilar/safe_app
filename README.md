@@ -1,6 +1,6 @@
 # Safe App 0.4.1 • Windows e visualizador Android 0.3
 
-[Atualizar a versão portátil](instalar/README.md)
+**[Distribuição Windows suspensa por alerta de antivírus](instalar/README.md)**. Não execute o atualizador 0.4.1 nem o instalador 0.3.1.
 
 ![Barra do Safe App](instalar/barra.png)
 
