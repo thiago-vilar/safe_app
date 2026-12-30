@@ -13,7 +13,7 @@ from urllib.request import urlopen
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 UPGRADE = uuid.UUID("dafd11c6-847b-4cea-93bd-e0b02280d73f")
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 MSI = f"SafeApp-{VERSION}-x64.msi"
 node = ET.SubElement
 
@@ -48,7 +48,7 @@ def stage(base, cache):
     text = app.read_text(encoding="utf8")
     start = text.index("Ctrl+U • Verificar e instalar")
     end = text.index('"', start)
-    app.write_text(text[:start] + "Ctrl+U • Consultar atualizações para Windows" + text[end:], encoding="utf8")
+    app.write_text(text[:start] + "Ctrl+U • Buscar atualização assinada. Ao iniciar a instalação, o Safe App fecha e as gravações no PC param." + text[end:], encoding="utf8")
     return dest
 
 
