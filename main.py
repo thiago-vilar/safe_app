@@ -1533,7 +1533,10 @@ class Home(QWidget):
 
         def worker():
             try:
-                result = updater.update(APP_DIR)
+                if hasattr(updater, "Installer"):
+                    result = updater.update(APP_DIR, lambda text: self.results.put(("progress", text)))
+                else:
+                    result = updater.update(APP_DIR)
             except Exception as error:
                 result = updater.describe(error)
             self.results.put(result)
@@ -1546,10 +1549,23 @@ class Home(QWidget):
             QTimer.singleShot(150, self.finish_upgrade)
             return
         result = self.results.get()
+        while isinstance(result, tuple) and result[0] == "progress":
+            self.update_status.setText(result[1])
+            if self.results.empty():
+                QTimer.singleShot(150, self.finish_upgrade)
+                return
+            result = self.results.get()
         self.updating = False
         self.update_btn.setEnabled(True)
         self.update_btn.setText("Atualizar")
-        if result is True:
+        if hasattr(updater, "Installer") and isinstance(result, updater.Installer):
+            try:
+                result.launch()
+            except Exception as error:
+                self.update_status.setText(updater.describe(error))
+                return
+            self.close()
+        elif result is True:
             self.restart = True
             self.close()
         elif result is False:
