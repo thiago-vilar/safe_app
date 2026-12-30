@@ -1,7 +1,7 @@
 """Windows Installer owns the machine-wide files. No self-modification."""
 import requests
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 FEED = "https://raw.githubusercontent.com/thiago-vilar/safe_app/main/instalar/versao.json"
 
 
