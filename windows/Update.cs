@@ -9,6 +9,18 @@ using System.Diagnostics;
 using System.Linq;
 
 class Update {
+    static string stage = "Localizar a instalação";
+    static string Diagnostic(Exception error) {
+        int code = error.HResult;
+        string reason = error.GetType().Name;
+        if (code == unchecked((int)0x800700E1) || code == unchecked((int)0x800700E2))
+            reason = "O Windows informou uma detecção de segurança. Mantenha o bloqueio e consulte o Histórico de Proteção.";
+        else if (error is UnauthorizedAccessException) reason = "Acesso negado.";
+        else if (code == unchecked((int)0x80070020)) reason = "Arquivo em uso.";
+        else if (code == unchecked((int)0x80070070)) reason = "Espaço insuficiente.";
+        return "Falha na atualização. Etapa — " + stage + Environment.NewLine +
+            reason + " (0x" + code.ToString("X8") + ")";
+    }
     static string[] names = {"SafeApp.ico","updater.py","devices.py","main.py"};
     static string Hash(Stream s) {
         using (s) using (var h = SHA256.Create())
@@ -39,9 +51,12 @@ class Update {
         } catch (IOException) {} catch (UnauthorizedAccessException) {}
     }
     static void Install(string dir) {
+        stage = "Validar a instalação";
         if (!Portable(dir)) throw new InvalidDataException();
+        stage = "Abrir o pacote";
         using (var zip = new ZipArchive(Assembly.GetExecutingAssembly().GetManifestResourceStream("patch"))) {
             foreach(var name in names) {
+                stage = "Conferir " + name;
                 string current = Digest(dir,name);
                 if (current==Hash(zip.GetEntry(name).Open())) continue;
                 if (name=="main.py" && (current=="f59e18dcc3f93bd7bd18fdf4bda9d332c3b43dbfb31c1a79eb0676d84803816c" ||
@@ -55,21 +70,26 @@ class Update {
             var done = new Stack<string>();
             try {
                 foreach(var name in names) {
+                    stage = "Preparar " + name;
                     var entry=zip.GetEntry(name);
                     if (Digest(dir,name)==Hash(entry.Open())) continue;
                     Directory.CreateDirectory(backup);
                     string tmp=Path.Combine(backup,name+".new"), dest=Path.Combine(dir,name);
                     using(var src=entry.Open()) using(var file=File.Create(tmp)) src.CopyTo(file);
+                    stage = "Instalar " + name;
                     if (File.Exists(dest)) File.Replace(tmp,dest,Path.Combine(backup,name));
                     else File.Move(tmp,dest);
                     done.Push(name);
                 }
             } catch {
+                string failure = stage;
                 foreach(var name in done) {
+                    stage = "Restaurar " + name;
                     var old=Path.Combine(backup,name); var dest=Path.Combine(dir,name);
                     if (File.Exists(old)) File.Replace(old,dest,null);
                     else File.Delete(dest);
                 }
+                stage = failure;
                 throw;
             }
         }
@@ -113,7 +133,9 @@ class Update {
                 if (dialog.ShowDialog()!=DialogResult.OK) return;
                 dir=dialog.SelectedPath;
             }
+            stage = "Abrir a pasta local";
             Directory.CreateDirectory(local);
+            stage = "Reservar a instalação";
             string guard=Path.Combine(local,"app.lock");
             while (File.Exists(guard))
                 if (MessageBox.Show("Feche o Safe App e clique em Repetir.","Safe App",MessageBoxButtons.RetryCancel)!=DialogResult.Retry) return;
@@ -122,7 +144,7 @@ class Update {
             try { Process.Start(new ProcessStartInfo(Path.Combine(dir,"runtime/pythonw.exe"),"-B -X utf8 main.py"){WorkingDirectory=dir,UseShellExecute=false}); }
             catch { MessageBox.Show("Atualizado. Abra o Safe App pelo atalho.","Safe App"); }
         } catch (InvalidDataException) { MessageBox.Show("Pasta incompatível ou arquivos modificados. Selecione a versão portátil original 0.3 ou 0.4.","Safe App"); }
-        catch { MessageBox.Show("Falha ao atualizar. Confira se a pasta permite gravação e se o programa está fechado.","Safe App"); }
+        catch (Exception error) { MessageBox.Show(Diagnostic(error),"Safe App"); }
     }
 #endif
 }
