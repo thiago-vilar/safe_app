@@ -1,5 +1,10 @@
 import sys, uuid, threading, queue, shutil
 from pathlib import Path
+import subprocess
+import updater
+from PySide6.QtGui import QIcon
+
+APP_DIR = Path(__file__).resolve().parent
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtNetwork import QNetworkInterface
 from storage import open_vault, remember, remembered
@@ -1091,7 +1096,16 @@ class Connect(QWidget):
 class Home(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Safe App 0.4  •  Monitoramento local")
+        self.setWindowTitle(f"Safe App {updater.VERSION}  •  Monitoramento local")
+        self.restart = False
+        self.updating = False
+        self.results = queue.Queue()
+        self.update_btn = btn("Atualizar", self.upgrade)
+        self.update_btn.setToolTip("Verificar e instalar a nova versão. O app reinicia ao atualizar e interrompe a gravação por alguns instantes.")
+        logo = QIcon(str(APP_DIR / "SafeApp.ico"))
+        self.setWindowIcon(logo)
+        badge = QLabel()
+        badge.setPixmap(logo.pixmap(34, 34))
         self.resize(1160, 760)
         self.setMinimumSize(855, 560)
         self.tiles = {}
@@ -1109,10 +1123,11 @@ class Home(QWidget):
             button.setCheckable(True)
         b.addLayout(
             row(
-                label("SAFE", "logo"),
+                badge, label("SAFE", "logo"),
                 self.live,
                 self.hist,
                 btn("Celular", self.open_mobile),
+                self.update_btn,
                 None,
                 self.count,
                 btn("+ Câmeras", self.find_cameras, True),
@@ -1376,7 +1391,43 @@ class Home(QWidget):
             except OSError:
                 alert(self, "Falha ao exportar a cópia.")
 
+    def upgrade(self):
+        if self.updating:
+            return
+        self.updating = True
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Verificando…")
+
+        def worker():
+            try:
+                result = updater.update(APP_DIR)
+            except Exception:
+                result = None
+            self.results.put(result)
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.finish_upgrade()
+
+    def finish_upgrade(self):
+        if self.results.empty() or QApplication.activeModalWidget():
+            QTimer.singleShot(150, self.finish_upgrade)
+            return
+        result = self.results.get()
+        self.updating = False
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("Atualizar")
+        if result is True:
+            self.restart = True
+            self.close()
+        elif result is False:
+            QMessageBox.information(self, "Safe App", f"Você já usa a versão atual ({updater.VERSION}).")
+        else:
+            alert(self, "Falha na atualização. Confira a conexão e a permissão de escrita na pasta do aplicativo.")
+
     def closeEvent(self, e):
+        if self.updating:
+            e.ignore()
+            return
         self.empty.cancel()
         for job in self.jobs:
             job.stop.set()
@@ -1387,7 +1438,11 @@ class Home(QWidget):
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ThiagoVilar.SafeApp")
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(str(APP_DIR / "SafeApp.ico")))
     app.setStyle("Fusion")
     app.setStyleSheet(CSS)
     VIDEOS.mkdir(parents=True, exist_ok=True)
@@ -1407,4 +1462,10 @@ if __name__ == "__main__":
     code = app.exec()
     for job in home.jobs:
         job.join(13)
+    lock.unlock()
+    if home.restart:
+        try:
+            subprocess.Popen([sys.executable, "-B", "-X", "utf8", str(APP_DIR / "main.py")], cwd=APP_DIR)
+        except OSError:
+            alert(None, "Atualização instalada. Abra o Safe App novamente.")
     sys.exit(code)

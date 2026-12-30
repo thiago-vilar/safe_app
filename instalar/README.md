@@ -1,10 +1,16 @@
-# Safe App • Instalação
+# Safe App • Windows portátil
 
-## [Atualização 0.4 • Para quem já usa a versão portátil 0.3 no Windows](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/SafeApp-0.4.zip)
+## [Atualizar para 0.4.1](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/Atualizar-SafeApp.exe)
 
-Feche o programa. Copie os dois arquivos do ZIP para a pasta que contém **SafeApp.cmd** e **runtime**, substituindo **main.py** e **devices.py**. Abra **SafeApp.cmd**. Sem canais cadastrados, a busca começa sozinha.
+Feche o Safe App 0.3 ou 0.4 e abra o atualizador. Ele procura a pasta portátil nas localizações comuns, guarda cópias dos módulos substituídos, cria um atalho com ícone e abre o programa. Se houver mais de uma cópia ou nenhuma for localizada, selecione a pasta com SafeApp.cmd e runtime. Mantenha a pasta no mesmo lugar para o atalho funcionar.
 
-Esta atualização contém apenas os dois módulos em Python. Ela não instala o programa do zero.
+O atualizador é offline e exige uma instalação portátil existente. O executável não tem assinatura digital. Se o Windows indicar ameaça, mantenha o bloqueio. A substituição dos módulos foi testada com Mono. O atalho e a inicialização no Windows ainda precisam de validação.
+
+SHA-256 do executável `80101bcbd978a59a60de7b5af8940e410ad4b4b751e2daff58f44e5bbde6ddf4`
+
+![Safe App](barra.png)
+
+Para versões futuras, clique em **Atualizar**. O aplicativo consulta o manifesto deste repositório por HTTPS, confere o SHA-256 dos módulos e reinicia se instalar uma atualização. A gravação no PC é interrompida durante o reinício. O mecanismo depende da segurança do repositório e atende versões com o mesmo runtime e dependências.
 
 ## Instalador Windows 0.3.1 • Suspenso
 

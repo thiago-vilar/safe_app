@@ -1,0 +1,12 @@
+{
+  "version": "0.4.1",
+  "sha256": {
+    "SafeApp.ico": "bc5cfebb64a108ac89a1c755d2c0a2979379f736f44cc0f099ed899353fdf525",
+    "updater.py": "c61665b1c0437a0ef8097839ccaf4f5e74284620982541aaa61dadc05d4790dc",
+    "devices.py": "e28f139d19995f729fd8210e4f540af9be9c79f08f12f868b9ccd457205fe0cd",
+    "main.py": "03680b9ab2f4b40f56eb9c076348db5a25df4a2bb84e892f59160a26a21e80b9",
+    "video.py": "09c74b44cba627bc20b3e370f6026c44555f65a243e4ff4c97e4ee0480ff630b",
+    "mobile.py": "568c5ca808b52134f713954f4cd9bca974e6cf4f7c1c84938b178bb33d335eb3",
+    "storage.py": "2723ea53a9ea34653dc3a6e1d83c37dec2cf3bbeaa81b8b397abf9c13634a546"
+  }
+}

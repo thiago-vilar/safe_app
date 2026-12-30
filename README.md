@@ -1,6 +1,8 @@
-# Safe App 0.4 • Windows e visualizador Android 0.3
+# Safe App 0.4.1 • Windows e visualizador Android 0.3
 
 [Atualizar a versão portátil](instalar/README.md)
+
+![Barra do Safe App](instalar/barra.png)
 
 ## Primeira conexão
 
