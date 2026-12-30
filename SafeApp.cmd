@@ -1,12 +1,13 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "PY=.venv\Scripts\python.exe"
-if exist "runtime\python.exe" set "PY=runtime\python.exe"
-if not exist "%PY%" (
- echo Execute Instalar.cmd primeiro.
- pause
- exit /b 1
+if exist "runtime\pythonw.exe" (
+    start "" "runtime\pythonw.exe" -B -X utf8 main.py
+) else (
+    if exist "%LOCALAPPDATA%\SafeApp\app031\runtime\pythonw.exe" (
+        cd /d "%LOCALAPPDATA%\SafeApp\app031"
+        start "" "runtime\pythonw.exe" -B -X utf8 main.py
+    ) else (
+        call "%~dp0Instalar.cmd"
+    )
 )
-"%PY%" -B -X utf8 main.py
-if errorlevel 1 pause

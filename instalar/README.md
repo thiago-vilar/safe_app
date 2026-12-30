@@ -1,25 +1,23 @@
-# Safe App 0.3 · Instalação
+# Safe App • Instalação
 
-Use o computador para conectar as câmeras e o celular para assistir ao vivo na mesma rede Wi-Fi. Esta versão está em testes.
+## [Baixar para Windows 10 ou 11 • 64 bits](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/SafeApp-Windows.exe)
 
-## 1. Windows 64 bits
+1. Abra **SafeApp-Windows.exe** em Downloads e clique em **Instalar e abrir**.
+2. Mantenha a internet conectada durante o primeiro uso. O instalador baixa cerca de 120 MB e verifica os componentes. Reserve 600 MB de espaço livre.
+3. Abra **Adicionar** e teste sua câmera. Para voltar depois, use o atalho **Safe App 0.3** na Área de Trabalho.
 
-**[Baixar Safe App para Windows](https://github.com/thiago-vilar/safe_app/archive/a9c3608a4d6209d78df7f58b7b0cd2cf38cf4a45.zip)**
+Não precisa instalar Python, abrir o terminal nem extrair ZIP. Se você tentou a versão anterior, feche a janela preta e use o link acima. As gravações e os canais já configurados ficam preservados.
 
-Instale o [Python 3.13 de 64 bits](https://www.python.org/downloads/windows/) com o inicializador do Python. Extraia o ZIP inteiro e abra **Instalar.cmd** com internet. Nas próximas vezes, abra **SafeApp.cmd**. Clique em **Adicionar** e teste a imagem da câmera antes de salvar.
+Versão de teste. O instalador 0.3.1 ainda não tem assinatura digital de editor. O Windows pode exibir um aviso. [Código do instalador](../windows/Setup.cs).
 
-## 2. Android 8 ou superior
+## [Baixar para Android 8 ou superior](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/SafeApp-0.3-Android.apk)
 
-**[Baixar Safe App para Android](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/SafeApp-0.3-Android.apk)**
+O Android exibe as câmeras do computador pela rede de casa. Mantenha o PC ligado com o programa aberto.
 
-Abra o APK no celular e instale. O visualizador depende do computador ligado com o Safe App aberto. Não há transmissão pela internet.
+1. No PC, escolha **Celular → Iniciar sessão**.
+2. No Android, informe o IP exibido no computador e toque em **Conectar**.
+3. Autorize no PC somente se os códigos forem iguais.
 
-## 3. Conectar
-
-1. No computador, abra **Celular → Iniciar sessão**.
-2. No Android, digite o IP exibido no computador e toque em **Conectar**.
-3. Confirme no computador somente se os códigos nas duas telas forem iguais.
-
-O link de instalação pode ser compartilhado. Ele não concede acesso às câmeras. Mantenha os dados de conexão e o cofre em privado.
+O link de instalação é público. Nenhuma senha ou imagem de câmera acompanha o instalador.
 
 [Guia de configuração](../README.md)

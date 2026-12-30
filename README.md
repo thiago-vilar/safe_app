@@ -17,8 +17,7 @@ Monitor local em português para acompanhar câmeras IP e canais de um gravador 
 
 ## Abrir
 
-- **Pacote portátil**. Extraia o ZIP inteiro para uma pasta curta, como C:\SafeApp. Abra **SafeApp.cmd** e deixe a janela do terminal aberta. O pacote inclui o interpretador Python e as bibliotecas. Não mova a pasta runtime separadamente.
-- **Código do GitHub**. Use Code → Download ZIP, extraia e abra **Instalar.cmd** com Python 3.12 ou 3.13 x64 instalado. A primeira instalação precisa de internet. Nas próximas vezes use **SafeApp.cmd**.
+Use a [página de instalação do Windows e Android](instalar/README.md). O instalador gráfico para Windows inclui o código do aplicativo e baixa as dependências na primeira execução. Não requer Python do sistema. A pasta do programa fica em `%LOCALAPPDATA%\SafeApp\app031` e o atalho fica na Área de Trabalho. Caso um teste falhe, veja `%LOCALAPPDATA%\SafeApp\instalacao.log`.
 
 ## Primeira conexão
 
