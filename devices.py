@@ -254,3 +254,65 @@ class Camera:
             except (ValueError, requests.RequestException, ET.ParseError):
                 continue
         return preferred(result) if grouped and not archive else result
+
+
+def router_routes(table, interfaces):
+    """Read IPv4 default routes independent of the Windows display language."""
+    routes = []
+    for row in table.splitlines():
+        cols = row.split()
+        if len(cols) != 5 or cols[:2] != ["0.0.0.0"] * 2:
+            continue
+        try:
+            gateway, interface = local(cols[2]), local(cols[3])
+            if interface in interfaces and gateway not in interfaces:
+                routes.append((int(cols[4]), gateway, interface))
+        except ValueError:
+            continue
+    return sorted(set(routes))
+
+
+def client_addresses(text, networks, exclude):
+    """Extract only usable, on-link addresses. Never keep pasted names or MACs."""
+    import re
+    found = []
+    for token in re.findall(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", text[:65536]):
+        if token in exclude or token in found:
+            continue
+        try:
+            ip = ipaddress.IPv4Address(token)
+        except ValueError:
+            continue
+        if any(ip in n and ip not in (n.network_address, n.broadcast_address) for n in networks):
+            found.append(token)
+        if len(found) >= 256:
+            break
+    return found
+
+
+def windows_network(interfaces):
+    """Read only the routing table and cached neighbors. No probes or router login."""
+    import subprocess
+    if os.name != "nt":
+        return [], []
+    folder = os.path.join(os.environ["SystemRoot"], "System32")
+
+    def read(command, *args):
+        return subprocess.check_output(
+            [os.path.join(folder, command), *args], timeout=3,
+            creationflags=subprocess.CREATE_NO_WINDOW, stderr=subprocess.DEVNULL,
+        ).decode("ascii", "ignore")
+
+    try:
+        routes = router_routes(read("route.exe", "print", "-4"), interfaces)
+    except (OSError, subprocess.SubprocessError):
+        routes = []
+    neighbors = []
+    try:
+        for line in read("arp.exe", "-a").splitlines():
+            fields = line.split()
+            if len(fields) >= 3 and len(fields[1].split("-")) == 6:
+                neighbors.append(fields[0])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return routes, neighbors
