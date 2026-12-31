@@ -11,7 +11,7 @@ from windows import managed as m
 
 class ManagedTests(unittest.TestCase):
     def setUp(self):
-        self.feed = dict(status="released", msi_version="0.5.3", msi_size=3,
+        self.feed = dict(status="released", msi_version="0.6.1", msi_size=3,
                          msi_sha256=hashlib.sha256(b"msi").hexdigest())
         self.requests = patch.object(m.requests, "get").start()
         self.addCleanup(patch.stopall)
