@@ -37,3 +37,11 @@ Na raiz do projeto com Python 3.11+, wixl 0.106 e msitools, use `python windows/
 ## Antes de liberar
 
 Validar a origem e a assinatura do MSI, analisar com o Defender atualizado e testar em Windows x64 limpo. Verificar instalação com UAC, abertura pelos dois atalhos como usuário comum, carregamento das câmeras e dos dados do mesmo usuário, reinicialização, atualização e desinstalação preservando os dados. Não desativar proteções.
+
+## Publicação a partir do Windows do mantenedor
+
+A ferramenta windows/publish_msi.py é exclusiva da manutenção. Ela não entra no MSI. Requer Python 3.11+, requests e GitHub CLI autenticado com permissão de publicação. O MSI deve vir do código revisado da versão a ser lançada. Confira o assinante antes da aprovação.
+
+1. Use o MSI já assinado pelo serviço do projeto ou, com o certificado de assinatura de código no repositório do Windows e o SignTool do SDK no PATH, execute `python windows/publish_msi.py SafeApp-0.6.0-x64.msi --certificate IDENTIFICADOR_PUBLICO`. O resultado fica em signed. A chave privada permanece com o provedor. Nunca inclua segredos no Git.
+2. Para conferir o MSI assinado e exibir o hash, execute `python windows/publish_msi.py signed/SafeApp-0.6.0-x64.msi`. Valide o pacote no Windows, inclusive o upgrade da versão 0.5.2 e a análise pelo Defender.
+3. Somente após a aprovação, execute `python windows/publish_msi.py signed/SafeApp-0.6.0-x64.msi --publish --approved-sha256 HASH_APROVADO`. A ferramenta publica o MSI no GitHub Releases ou reutiliza uma versão pública existente, baixa a cópia pelo mesmo caminho do aplicativo e verifica novamente assinatura, identidade, tamanho e hash antes de alterar o canal. Se a verificação pública falhar, o canal permanece inalterado. Confira e retire manualmente qualquer release defeituosa. Uma atualização concorrente no canal interrompe a gravação.
