@@ -46,7 +46,7 @@ def manifest(path):
     if path.name != NAME or not 0 < path.stat().st_size <= managed.MAX_BYTES:
         raise ValueError("Pacote inesperado")
     managed.verify_msi(path, managed.VERSION)
-    return dict(status="released", msi_version=managed.VERSION,
+    return dict(status="released", channel="stable", available=True, msi_version=managed.VERSION,
                 msi_size=path.stat().st_size, msi_sha256=digest(path))
 
 
@@ -54,6 +54,8 @@ def publish(path, metadata):
     api = f"repos/{REPO}/contents/{FEED}"
     ref = json.loads(gh("api", api + "?ref=main"))
     current = json.loads(base64.b64decode(ref["content"]))
+    if (current.get("status") != "released" or current.get("channel", "stable") != "stable"):
+        raise ValueError("Canal suspenso ou desconhecido. Publicação cancelada.")
     if current.get("msi_version") and managed.version(current["msi_version"]) >= managed.version(managed.VERSION):
         if current == metadata:
             return "Versão já publicada."
@@ -66,7 +68,7 @@ def publish(path, metadata):
         gh("release", "create", TAG, str(path), "--repo", REPO,
            "--target", "main", "--title", "SafeCam " + managed.VERSION,
            "--notes", "Instalação para Windows x64 pelo Windows Installer.")
-    # Use the exact public URL, size, redirect rules and trust checks used by 0.5.2.
+    # Validate the public artifact through the SafeCam client's download path.
     with tempfile.TemporaryDirectory() as directory:
         downloaded = Path(directory) / NAME
         managed.download(f"{managed.RELEASES}/{TAG}/{NAME}", downloaded,

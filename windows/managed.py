@@ -11,7 +11,10 @@ from urllib.parse import urlsplit
 from uuid import UUID
 import requests
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
+# SafeCam 0.7.0 compares msi_version before reading any download metadata.
+# Reserve zero exclusively for the active channel with no published installer.
+EMPTY = "0.0.0"
 FEED = "https://raw.githubusercontent.com/thiago-vilar/safe_app/main/instalar/versao.json"
 RELEASES = "https://github.com/thiago-vilar/safe_app/releases/download"
 FAMILY = "{DAFD11C6-847B-4CEA-93BD-E0B02280D73F}"
@@ -115,23 +118,45 @@ class Installer:
                          cwd=system.value)
 
 
-def update(root, progress=lambda message: None):
-    with requests.get(FEED, timeout=(5, 10), allow_redirects=False, stream=True) as reply:
+def read_channel():
+    import json
+    with requests.get(FEED, timeout=(5, 10), allow_redirects=False, stream=True,
+                      headers={"Cache-Control": "no-cache"}) as reply:
         if reply.status_code != 200:
             raise requests.HTTPError()
-        import json
         raw = reply.raw.read(8193, decode_content=True)
         if len(raw) > 8192:
             raise ValueError("feed")
         info = json.loads(raw)
+    if not isinstance(info, dict) or info.get("channel", "stable") != "stable":
+        raise ValueError("feed")
+    if info.get("status") == "suspended":
+        return None
     if info.get("status") != "released":
-        return f"Versão instalada • {VERSION}. Publicação de atualizações pausada por segurança. Nenhuma alteração feita."
-    target = info["msi_version"]
-    if version(target) <= version(VERSION):
-        return False
-    size, digest = info["msi_size"], info["msi_sha256"]
-    if type(size) is not int or not 0 < size <= MAX_BYTES or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError("feed")
+    target = info.get("msi_version")
+    version(target)
+    available = info.get("available", True)
+    if available is False and target == EMPTY and not ({"msi_size", "msi_sha256"} & info.keys()):
+        return {}
+    if available is not True or target == EMPTY:
+        raise ValueError("feed")
+    size, digest = info.get("msi_size"), info.get("msi_sha256")
+    if (type(size) is not int or not 0 < size <= MAX_BYTES or
+            not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)):
         raise ValueError("metadata")
+    return info
+
+
+def update(root, progress=lambda message: None):
+    info = read_channel()
+    if info is None:
+        return f"SafeCam {VERSION} • Distribuição pausada por segurança. Nenhuma alteração feita."
+    if not info or version(info["msi_version"]) <= version(VERSION):
+        return False
+    target = info["msi_version"]
+    size, digest = info["msi_size"], info["msi_sha256"]
+    progress(f"Atualização {target} disponível. Preparando download…")
     name = f"SafeCam-{target}-x64.msi"
     folder = Path(tempfile.mkdtemp(prefix="SafeCam-MSI-"))
     path = folder / name
@@ -139,6 +164,9 @@ def update(root, progress=lambda message: None):
         download(f"{RELEASES}/v{target}/{name}", path, size, digest, progress)
         progress("Conferindo assinatura e versão do instalador…")
         verify_msi(path, target)
+        # A release may have been withdrawn while downloading. Fail closed.
+        if read_channel() != info:
+            raise ValueError("withdrawn")
         return Installer(folder, path, target, digest)
     except Exception:
         path.unlink(missing_ok=True)
@@ -147,6 +175,13 @@ def update(root, progress=lambda message: None):
 
 
 def describe(error):
+    if isinstance(error, ValueError):
+        if str(error) == "withdrawn":
+            return "A publicação mudou durante o download. Nenhuma instalação iniciada. Clique em Atualizar para consultar de novo."
+        if str(error) == "signature":
+            return "O Windows não validou a assinatura do instalador. Atualização bloqueada."
+        if str(error) in ("feed", "metadata", "version"):
+            return "Dados de atualização inválidos. Nenhuma instalação iniciada."
     if isinstance(error, requests.RequestException):
         return "Falha de conexão com o GitHub. Tente novamente mais tarde."
     if isinstance(error, OSError):

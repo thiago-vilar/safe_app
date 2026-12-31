@@ -13,7 +13,7 @@ from urllib.request import urlopen
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 UPGRADE = uuid.UUID("dafd11c6-847b-4cea-93bd-e0b02280d73f")
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 MSI = f"SafeCam-{VERSION}-x64.msi"
 node = ET.SubElement
 

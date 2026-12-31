@@ -14,7 +14,7 @@ class Publication(unittest.TestCase):
         self.path = Path(tmp.name) / pub.NAME
         self.path.write_bytes(b"test")
         self.events = []
-        self.feed = {"status": "suspended"}
+        self.feed = {"status": "released", "channel": "stable", "available": False, "msi_version": "0.0.0"}
         self.releases = []
 
     def gh(self, *args, payload=None):
@@ -42,6 +42,14 @@ class Publication(unittest.TestCase):
         self.run_publish([None,None], self.download)
         self.assertEqual(self.events, ["release","download","feed"])
         self.assertEqual(self.feed["msi_version"], pub.managed.VERSION)
+        self.assertIs(self.feed["available"], True)
+        self.assertEqual(self.feed["channel"], "stable")
+
+    def test_pause_prevents_publication(self):
+        self.feed["status"] = "suspended"
+        with self.assertRaisesRegex(ValueError, "suspenso"):
+            self.run_publish([None], self.download)
+        self.assertEqual(self.events, [])
 
     def test_no_signature(self):
         with self.assertRaises(ValueError):

@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import time
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from windows import managed as m
 
 
@@ -24,6 +24,29 @@ class ManagedTests(unittest.TestCase):
         response.iter_content.return_value = [b"msi"]
         self.response = response
         self.trust = patch.object(m, "verify_msi").start()
+
+    def test_empty_active_channel(self):
+        self.feed = dict(status="released", channel="stable", available=False, msi_version="0.0.0")
+        self.assertIs(m.update(None), False)
+        self.assertEqual(self.requests.call_count, 1)
+        self.trust.assert_not_called()
+
+    def test_reject_inconsistent_channel(self):
+        for change in ({"available":False}, {"available":"false"}, {"msi_version":"0.0.0"},
+                       {"channel":"beta"}, {"status":"invalid"}, {"msi_size":-1}):
+            with self.subTest(change=change), patch.dict(self.feed, change):
+                with self.assertRaises(ValueError):
+                    m.update(None)
+        self.trust.assert_not_called()
+
+    def test_withdrawn_during_download(self):
+        def pause(path, version):
+            self.downloaded = path
+            self.feed["status"] = "suspended"
+        self.trust.side_effect = pause
+        with self.assertRaisesRegex(ValueError, "withdrawn"):
+            m.update(None)
+        self.assertFalse(self.downloaded.parent.exists())
 
     def test_paused(self):
         self.feed["status"] = "suspended"
@@ -95,6 +118,13 @@ class ManagedTests(unittest.TestCase):
                     app.processEvents()
                     time.sleep(.01)
                 self.assertFalse(w.updating)
+            with patch.dict(self.feed, dict(status="released", available=False,
+                                            channel="stable", msi_version="0.0.0"), clear=True):
+                click()
+                self.assertIn("Nenhuma atualização", w.update_status.text())
+                self.assertTrue(w.isVisible())
+                launch.assert_not_called()
+            self.requests.reset_mock()
             self.feed["status"] = "suspended"
             click()
             self.assertIn("pausada", w.update_status.text())
@@ -115,7 +145,7 @@ class ManagedTests(unittest.TestCase):
             self.assertEqual(target, self.target)
             self.assertEqual(path.name, f"SafeCam-{target}-x64.msi")
             self.assertEqual(self.trust.call_count, 3)
-            self.assertEqual(self.requests.call_count, 5)
+            self.assertEqual(self.requests.call_count, 6)
             launch.assert_called_once_with(
                 [str(system / "msiexec.exe"), "/i", str(path)], cwd=str(system)
             )

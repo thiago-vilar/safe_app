@@ -1,4 +1,8 @@
-# SafeCam • Distribuição para Windows suspensa
+# SafeCam • Atualizações do Windows
+
+No SafeCam 0.7.0 ou superior, clique em **Atualizar**. O programa consulta o canal estável, baixa uma versão mais recente quando disponível e valida o pacote antes de abrir o Windows Installer. O Windows pode pedir confirmação. O SafeCam fecha e as gravações locais param quando a instalação começa. Reabra o programa após a instalação. Sem versão nova, o programa continua aberto.
+
+O Safe App até 0.6.1 espera o nome e a identidade antigos. A passagem para SafeCam exige uma instalação manual. Os avisos sobre os executáveis antigos continuam válidos.
 
 ## Atualizador 0.4.1 retirado em 30/12/2026
 

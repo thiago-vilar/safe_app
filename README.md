@@ -1,6 +1,6 @@
-# SafeCam 0.7.0
+# SafeCam
 
-Monitor de câmeras locais para Windows e visualizador para Android. O repositório continua em `thiago-vilar/safe_app` para preservar as referências existentes. A distribuição automática do Windows segue suspensa. Consulte os [avisos sobre os instaladores antigos](instalar/README.md) e o [guia da versão de teste](windows/README.md).
+Monitor de câmeras locais para Windows e visualizador para Android. O repositório continua em `thiago-vilar/safe_app` para preservar as referências existentes. O canal de atualização do SafeCam para Windows está ativo. No SafeCam 0.7.0 ou superior, clique em **Atualizar** ou pressione **Ctrl+U**. A versão do código em desenvolvimento pode ser mais recente do que a versão assinada disponível. Consulte os [avisos sobre os instaladores antigos](instalar/README.md) e o [guia da versão de teste](windows/README.md).
 
 ## Primeira câmera
 

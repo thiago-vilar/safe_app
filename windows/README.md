@@ -1,6 +1,6 @@
-# SafeCam • Windows x64 • MSI de teste 0.7.0
+# SafeCam • Windows x64 • atualização pelo aplicativo
 
-Distribuição pública suspensa. O instalador antigo e o atualizador externo foram retirados após alertas de segurança. Não execute nenhum deles. Os arquivos Setup.cs e Update.cs são históricos e não entram no MSI.
+Canal estável de atualização ativo para o SafeCam. O instalador antigo e o atualizador externo foram retirados após alertas de segurança. Não execute nenhum deles. Os arquivos Setup.cs e Update.cs são históricos e não entram no MSI.
 
 ## Mudança de nome e senhas
 
@@ -35,9 +35,11 @@ A gravação local é opcional. Para estes dois novos tipos de entrada, o progra
 
 O MSI usa ProgramFiles64Folder\\SafeCam e ALLUSERS=1. O Windows Installer controla os arquivos, os atalhos na área de trabalho e no menu Iniciar e a desinstalação. O aplicativo roda sem elevação. Os dados em %LOCALAPPDATA%\\SafeApp ficam separados por usuário. As cópias portáteis em Downloads ficam intactas.
 
-A partir da 0.5.2, Atualizar (Ctrl+U) consulta o canal do Windows. As versões 0.5.0 e 0.5.1 apenas consultam o canal e precisam de uma instalação manual inicial. A distribuição automática segue pausada. O MSI de teste não é assinado.
+A partir do SafeCam 0.7.0, **Atualizar** (Ctrl+U) consulta o canal estável no GitHub. A versão do código-fonte não é uma oferta de instalação. Não use o antigo atualizador externo.
 
-Para liberar uma versão futura, assinar o MSI com Authenticode, validar a assinatura e testar no Windows. Publicar o arquivo SafeCam-X.Y.Z-x64.msi na release vX.Y.Z do repositório. Só após validação, definir no arquivo instalar/versao.json os campos status (released), msi_version (X.Y.Z), msi_size (tamanho em bytes) e msi_sha256 (hash hexadecimal minúsculo do arquivo assinado). Usar status suspended para pausar a distribuição. O cliente verifica tamanho, hash, confiança do Windows, nome, família e versão do MSI antes de solicitar a instalação interativa. A confiança depende da segurança do repositório e do Windows. Não há fixação de certificado do editor.
+O arquivo `instalar/versao.json` usa `status=released` para liberar a consulta do canal. O valor `available=false` com `msi_version=0.0.0` e sem tamanho ou hash indica canal vazio. O zero é reservado para que o cliente 0.7.0 encerre a consulta antes de qualquer download. Não crie uma release para essa versão. Com `available=true`, o canal aponta para um MSI publicado, com versão, tamanho e SHA-256 definidos pelo publicador. A partir da 0.7.1, o cliente também consulta o canal novamente depois do download e cancela se a oferta mudou.
+
+Para interromper a distribuição, mude `status` para `suspended`. A ferramenta de publicação respeita a pausa. Para reabrir sem disponibilizar um pacote retirado, use o estado vazio. O cliente confere tamanho, hash, confiança do Windows, nome, família e versão do MSI. A confiança depende da segurança do repositório e do Windows. Não há fixação de certificado do editor.
 
 O SafeCam fecha para o Windows Installer prosseguir. A gravação no computador para nesse momento. Reabra o programa pelo menu Iniciar após a instalação ou o cancelamento.
 
@@ -53,6 +55,6 @@ Validar a origem e a assinatura do MSI, analisar com o Defender atualizado e tes
 
 A ferramenta windows/publish_msi.py é exclusiva da manutenção. Ela não entra no MSI. Requer Python 3.11+, requests e GitHub CLI autenticado com permissão de publicação. O MSI deve vir do código revisado da versão a ser lançada. Confira o assinante antes da aprovação.
 
-1. Use o MSI já assinado pelo serviço do projeto ou, com o certificado de assinatura de código no repositório do Windows e o SignTool do SDK no PATH, execute `python windows/publish_msi.py SafeCam-0.7.0-x64.msi --certificate IDENTIFICADOR_PUBLICO`. O resultado fica em signed. A chave privada permanece com o provedor. Nunca inclua segredos no Git.
-2. Para conferir o MSI assinado e exibir o hash, execute `python windows/publish_msi.py signed/SafeCam-0.7.0-x64.msi`. Valide o pacote no Windows, inclusive o upgrade da versão 0.5.2 e a análise pelo Defender.
-3. Somente após a aprovação, execute `python windows/publish_msi.py signed/SafeCam-0.7.0-x64.msi --publish --approved-sha256 HASH_APROVADO`. A ferramenta publica o MSI no GitHub Releases ou reutiliza uma versão pública existente, baixa a cópia pelo mesmo caminho do aplicativo e verifica novamente assinatura, identidade, tamanho e hash antes de alterar o canal. Se a verificação pública falhar, o canal permanece inalterado. Confira e retire manualmente qualquer release defeituosa. Uma atualização concorrente no canal interrompe a gravação.
+1. Use o MSI já assinado pelo serviço do projeto ou, com o certificado de assinatura de código no repositório do Windows e o SignTool do SDK no PATH, execute `python windows/publish_msi.py SafeCam-0.7.1-x64.msi --certificate IDENTIFICADOR_PUBLICO`. O resultado fica em signed. A chave privada permanece com o provedor. Nunca inclua segredos no Git.
+2. Para conferir o MSI assinado e exibir o hash, execute `python windows/publish_msi.py signed/SafeCam-0.7.1-x64.msi`. Valide o pacote no Windows, inclusive o upgrade pelo botão da versão 0.7.0 e a análise pelo Defender.
+3. Somente após a aprovação, execute `python windows/publish_msi.py signed/SafeCam-0.7.1-x64.msi --publish --approved-sha256 HASH_APROVADO`. A ferramenta publica o MSI no GitHub Releases ou reutiliza uma versão pública existente, baixa a cópia pelo mesmo caminho do aplicativo e verifica novamente assinatura, identidade, tamanho e hash antes de alterar o canal. Se a verificação pública falhar, o canal permanece inalterado. Confira e retire manualmente qualquer release defeituosa. Uma atualização concorrente no canal interrompe a gravação.
