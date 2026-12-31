@@ -163,7 +163,7 @@ class Camera:
         if user:
             self.http.auth = HTTPDigestAuth(user, pw)
 
-    def call(self, kind, method, params=""):
+    def call(self, kind, method, params="", *, diagnostic=False):
         ns = NS[kind]
         security = ""
         if self.user:
@@ -182,13 +182,17 @@ class Camera:
             headers={
                 "Content-Type": f'application/soap+xml; charset=utf-8; action="{ns}/{method}"'
             },
-            timeout=(4, 7),
+            timeout=(2, 2) if diagnostic else (4, 7),
+            stream=diagnostic,
             allow_redirects=False,
         )
-        if r.status_code in (401, 403):
-            raise PermissionError
-        r.raise_for_status()
-        root = ET.fromstring(r.content)
+        with r:
+            if r.status_code in (401, 403):
+                raise PermissionError
+            if r.is_redirect:
+                raise ValueError
+            r.raise_for_status()
+            root = ET.fromstring(r.raw.read(65536, decode_content=True) if diagnostic else r.content)
         if val(root, "Fault") or root.find(".//{*}Fault") is not None:
             raise ValueError
         return root
@@ -316,3 +320,78 @@ def windows_network(interfaces):
     except (OSError, subprocess.SubprocessError):
         pass
     return routes, neighbors
+
+
+def router_page(ip):
+    """Only check the selected local gateway. No login, proxies or redirects."""
+    import http.client as http
+    import ssl
+    ip = local(ip)
+    for scheme, client in (("https", http.HTTPSConnection), ("http", http.HTTPConnection)):
+        conn = client(ip, timeout=2)
+        try:
+            conn.request("GET", "/", headers={"Connection": "close"})
+            with conn.getresponse() as response:
+                if 200 <= response.status < 400 or response.status in (401, 403):
+                    return f"{scheme}://{ip}/"
+        except ssl.SSLCertVerificationError:
+            # Do not silently downgrade an existing TLS service.
+            return "certificate"
+        except (OSError, http.HTTPException):
+            pass
+        finally:
+            conn.close()
+    return ""
+
+
+def rtsp_status(ip):
+    """Ask the selected camera about RTSP without requesting images or logging in."""
+    ip = local(ip)
+    try:
+        with socket.create_connection((ip, 554), timeout=2) as sock:
+            sock.sendall(b"OPTIONS * RTSP/1.0\r\nCSeq: 1\r\n\r\n")
+            data = b""
+            deadline = time.monotonic() + 2
+            while b"\n" not in data and len(data) < 256:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return "timeout"
+                sock.settimeout(remaining)
+                part = sock.recv(256)
+                if not part:
+                    break
+                data += part
+        fields = data.split()
+        if len(fields) >= 2 and fields[0] in (b"RTSP/1.0", b"RTSP/2.0") and fields[1].isdigit():
+            return "auth" if fields[1] in (b"401", b"403") else "rtsp"
+        return "other"
+    except ConnectionRefusedError:
+        return "refused"
+    except OSError:
+        return "timeout"
+
+
+def camera_check(ip):
+    """No credentials. Check the two supported ONVIF endpoints and RTSP on one device."""
+    from concurrent.futures import ThreadPoolExecutor
+    ip = local(ip)
+
+    def capabilities(port):
+        cam = Camera(f"http://{ip}:{port}/onvif/device_service", "", "")
+        with cam.http:
+            try:
+                root = cam.call("device", "GetCapabilities", "<m:Category>All</m:Category>",
+                                diagnostic=True)
+                if root.find(".//{*}GetCapabilitiesResponse") is not None:
+                    return "onvif"
+            except PermissionError:
+                return "auth"  # A plain protected HTTP page is not proof of ONVIF.
+            except Exception:
+                pass
+        return ""
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        stream = pool.submit(rtsp_status, ip)
+        standard = pool.submit(capabilities, 80)
+        alternate = pool.submit(capabilities, 5000)
+        return stream.result(), {80: standard.result(), 5000: alternate.result()}
