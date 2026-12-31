@@ -1,6 +1,24 @@
-# Safe App • Windows x64 • MSI de teste 0.5.2
+# Safe App • Windows x64 • MSI de teste 0.6.0
 
 Distribuição pública suspensa. O instalador antigo e o atualizador externo foram retirados após alertas de segurança. Não execute nenhum deles. Os arquivos Setup.cs e Update.cs são históricos e não entram no MSI.
+
+## Câmeras sem descoberta ONVIF
+
+A versão de teste 0.6.0 acrescenta dois caminhos. Os ensaios usaram respostas simuladas, H.264 gerado localmente, quadros Qt e leitura das gravações. Não houve validação em Windows com câmeras físicas. O MSI de teste não tem assinatura. Não contorne bloqueios do Windows.
+
+### V380 local experimental
+
+Na tela **+ Câmeras**, clique em **Buscar de novo**. A descoberta V380 usa um anúncio local separado do ONVIF, sem enviar senhas. Confira o ID no aplicativo do fabricante antes de conectar. Se a descoberta falhar, selecione **V380 • protocolo local (experimental)** e preencha o IP privado, ID numérico do aparelho e a conta local. Use uma senha exclusiva da câmera, em uma rede doméstica de confiança. Nunca use a senha do roteador, do Wi-Fi ou da conta na nuvem.
+
+O protocolo legado aceita até 15 bytes de senha neste cliente. Não reduza a segurança de uma senha existente para se encaixar no limite. O cliente tenta um único usuário e senha, exige autenticação válida e recebe vídeo H.264. Firmwares e formatos diferentes podem não funcionar. Sem controle PTZ, áudio ou leitura de cartão por esse protocolo. O canal é salvo somente depois da primeira imagem. A implementação adapta o formato de mensagens de [prsyahmi/v380](https://github.com/prsyahmi/v380) com [licença MIT](../V380-LICENSE.txt).
+
+### Yoosee e janelas de vídeo
+
+Quando o aparelho oferecer Conexão NVR, use **Yoosee • ONVIF 5000** ou **Yoosee • RTSP**. Não há cliente P2P nativo Yoosee. Para câmeras que só exibem vídeo pelo fabricante, abra a transmissão em um cliente oficial compatível para PC ([V380](https://www.macro-video.com/en/support/support-download) ou [Yoosee](https://www.yoosee.co/)). Faça o login diretamente nele.
+
+Em **+ Câmeras → Usar janela do V380 ou Yoosee no PC**, selecione a janela, confira **Ver prévia** e confirme a adição. A captura abrange tudo que aparecer nessa janela, inclusive notificações e menus. A sessão móvel, se autorizada, recebe todos os canais. Mantenha o cliente aberto, conectado e com o vídeo visível. Uma janela minimizada, protegida ou renderizada de forma incompatível pode resultar em imagem preta, parada ou indisponível. Uma janela com várias câmeras resulta em um único canal. Ao fechar o Safe App, será necessário selecionar a janela novamente.
+
+A gravação local é opcional. Para estes dois novos tipos de entrada, o programa recodifica a imagem em H.264 sem áudio e salva segmentos MKV no PC. O histórico local inclui essas gravações.
 
 ## Instalação gerenciada
 
