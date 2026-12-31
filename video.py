@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import os, socket, threading, time, shutil, re
 from urllib.parse import urlsplit
 import av
+import v380
 from time import monotonic as preview_time
 from PySide6.QtGui import QImage
 from PySide6.QtCore import QBuffer, QIODevice, Qt
@@ -218,6 +219,11 @@ class Feed(threading.Thread):
             try:
                 self.read()
                 self.state = "Fim do vídeo"
+            except v380.CameraError as ex:
+                self.state = str(ex)
+                self.active = False
+                self.mobile_jpeg = self.image = None
+                return
             except Exception as ex:
                 self.state = (
                     "Acesso negado"
@@ -229,6 +235,8 @@ class Feed(threading.Thread):
                     or "403 Forbidden" in str(ex)
                     else "Sem vídeo · verifique endereço e protocolo"
                 )
+                if self.source.get("v380"):
+                    self.state = "V380 • sem vídeo local. Verifique a câmera ou use a janela oficial."
             if self.active:
                 retry = 1
             self.active = False
@@ -242,6 +250,9 @@ class Feed(threading.Thread):
 
     def read(self):
         s = self.source
+        if s.get("v380"):
+            from extras import native
+            return native(self)
         path = s["url"]
         options = {}
         if not s.get("file"):
