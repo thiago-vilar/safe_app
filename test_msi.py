@@ -11,7 +11,9 @@ from windows import managed as m
 
 class ManagedTests(unittest.TestCase):
     def setUp(self):
-        self.feed = dict(status="released", msi_version="0.6.1", msi_size=3,
+        major, minor, build = m.version(m.VERSION)
+        self.target = f"{major}.{minor}.{build + 1}"
+        self.feed = dict(status="released", msi_version=self.target, msi_size=3,
                          msi_sha256=hashlib.sha256(b"msi").hexdigest())
         self.requests = patch.object(m.requests, "get").start()
         self.addCleanup(patch.stopall)
@@ -58,6 +60,15 @@ class ManagedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             result.launch()
 
+    def test_signature_rechecked_before_windows_installer(self):
+        result = m.update(None)
+        self.addCleanup(shutil.rmtree, result.folder)
+        self.trust.side_effect = ValueError("signature")
+        with patch.object(m.subprocess, "Popen") as launch:
+            with self.assertRaisesRegex(ValueError, "signature"):
+                result.launch()
+            launch.assert_not_called()
+
     def test_ui(self):
         import main
         app = main.QApplication.instance() or main.QApplication([])
@@ -65,17 +76,32 @@ class ManagedTests(unittest.TestCase):
               patch.object(main, "VIDEOS", Path(d)),
               patch.object(main, "load", return_value=[]),
               patch.object(main.Connect, "scan"), patch.object(main, "updater", m),
-              patch.object(m.Installer, "launch", autospec=True) as launch):
+              patch.object(m.c, "WinDLL", create=True) as dll,
+              patch.object(m.subprocess, "Popen") as launch):
+            system = Path(d) / "System32"
+            def system_directory(buf, capacity):
+                buf.value = str(system)
+                return len(buf.value)
+            dll.return_value.GetSystemDirectoryW.side_effect = system_directory
             w = main.Home()
             w.show()
             self.addCleanup(w.close)
             def click():
                 w.update_btn.click()
+                self.assertFalse(w.update_btn.isEnabled())
+                w.update_btn.click()  # A second click while busy must be ignored.
                 until = time.monotonic() + 4
                 while w.updating and time.monotonic() < until:
                     app.processEvents()
                     time.sleep(.01)
                 self.assertFalse(w.updating)
+            self.feed["status"] = "suspended"
+            click()
+            self.assertIn("pausada", w.update_status.text())
+            self.assertEqual(self.requests.call_count, 1)
+            self.trust.assert_not_called()
+            launch.assert_not_called()
+            self.feed["status"] = "released"
             self.trust.side_effect = ValueError("signature")
             click()
             self.assertTrue(w.isVisible())
@@ -84,5 +110,13 @@ class ManagedTests(unittest.TestCase):
             self.trust.side_effect = None
             click()
             launch.assert_called_once()
-            self.addCleanup(shutil.rmtree, launch.call_args.args[0].folder)
+            path, target = self.trust.call_args.args
+            self.addCleanup(shutil.rmtree, path.parent)
+            self.assertEqual(target, self.target)
+            self.assertEqual(path.name, f"SafeApp-{target}-x64.msi")
+            self.assertEqual(self.trust.call_count, 3)
+            self.assertEqual(self.requests.call_count, 5)
+            launch.assert_called_once_with(
+                [str(system / "msiexec.exe"), "/i", str(path)], cwd=str(system)
+            )
             self.assertFalse(w.isVisible())
