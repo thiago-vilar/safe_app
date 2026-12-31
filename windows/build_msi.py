@@ -13,7 +13,7 @@ from urllib.request import urlopen
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 UPGRADE = uuid.UUID("dafd11c6-847b-4cea-93bd-e0b02280d73f")
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 MSI = f"SafeApp-{VERSION}-x64.msi"
 node = ET.SubElement
 
@@ -33,6 +33,14 @@ def stage(base, cache):
         with zipfile.ZipFile(package) as archive:
             for info in archive.infolist():
                 path = info.filename
+                if package.name.lower().startswith("pyside6_addons") and path not in {
+                    "PySide6/QtMultimedia.pyd", "PySide6/Qt6Multimedia.dll",
+                    "PySide6/plugins/multimedia/ffmpegmediaplugin.dll",
+                    "PySide6/avcodec-61.dll", "PySide6/avformat-61.dll",
+                    "PySide6/avutil-59.dll", "PySide6/swresample-5.dll",
+                    "PySide6/swscale-8.dll",
+                } and ".dist-info/" not in path:
+                    continue
                 if info.is_dir() or (path.lower().endswith(".exe") and path != "pythonw.exe"):
                     continue
                 if ".." in Path(path).parts or Path(path).is_absolute() or "\\" in path:
@@ -41,7 +49,7 @@ def stage(base, cache):
                     raise ValueError("Duplicate " + path)
                 archive.extract(info, run)
     (run / "python313._pth").write_bytes(b"python313.zip\r\n.\r\n..\r\n")
-    for name in ("devices.py", "main.py", "video.py", "storage.py", "mobile.py", "SafeApp.ico"):
+    for name in ("devices.py", "main.py", "video.py", "storage.py", "mobile.py", "SafeApp.ico", "v380.py", "extras.py", "window_input.py", "V380-LICENSE.txt"):
         shutil.copyfile(ROOT / name, dest / name)
     shutil.copyfile(HERE / "managed.py", dest / "updater.py")
     app = dest / "main.py"
