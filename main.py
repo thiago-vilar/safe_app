@@ -2,6 +2,7 @@ import sys, uuid, threading, queue, shutil
 from pathlib import Path
 import subprocess
 import updater
+import v380
 import ipaddress
 from devices import windows_network, client_addresses
 from PySide6.QtGui import QIcon
@@ -608,7 +609,12 @@ class Tile(QFrame):
         super().__init__()
         self.setObjectName("tile")
         self.setMinimumSize(365, 255)
-        self.feed = Feed(s, VIDEOS / s["id"])
+        if "capture" in s:
+            from extras import WindowFeed
+            self.feed = WindowFeed(s, VIDEOS / s["id"], s["capture"])
+            s["capture"].sink.videoFrameChanged.connect(self.feed.receive)
+        else:
+            self.feed = Feed(s, VIDEOS / s["id"])
         b = QVBoxLayout(self)
         self.status = label("", "sub")
         self.status.setWordWrap(True)
@@ -622,6 +628,8 @@ class Tile(QFrame):
             row(
                 label(s["name"]),
                 None,
+                label("Janela") if "capture" in s else
+                btn("Reconectar", lambda: app.reconnect(s)) if s.get("v380") else
                 btn("Configurar", lambda: app.setup(s)),
                 btn("×", lambda: app.remove(s)),
             )
@@ -647,7 +655,7 @@ class Tile(QFrame):
         self.rec.setText("Parar" if f.record else "Gravar")
         self.status.setText(
             f.error
-            or ("● REC  " if f.recording else "● Ao vivo  " if f.active else "")
+            or ("● REC  " if f.recording else "● Janela  " if f.active and "capture" in f.source else "● Ao vivo  " if f.active else "")
             + (f.state if f.active else "Offline")
         )
         self.status.setStyleSheet(
@@ -768,7 +776,8 @@ class Connect(QWidget):
         self.summary.setWordWrap(True)
         a.addWidget(self.summary)
         self.routes = []
-        self.onvif_count = 0
+        self.native_error = False
+        self.onvif_count = self.native_count = 0
         self.ips = []
         self.networks = []
         self.network_info = label("", "sub")
@@ -785,8 +794,10 @@ class Connect(QWidget):
         self.import_btn = btn("Colar lista", self.import_clients)
         a.addLayout(row(self.router_btn, self.import_btn))
         b.addWidget(label("Conectar câmera", "title"))
+        self.window_btn = btn("Usar janela do V380 ou Yoosee no PC", home.share_window)
+        b.addWidget(self.window_btn)
         self.mode = QComboBox()
-        self.mode.addItems(["Automático • ONVIF", "V380 / V380 Pro", "Yoosee", "Endereço de vídeo • RTSP ou MJPEG"])
+        self.mode.addItems(["Automático • ONVIF", "V380 • RTSP", "Yoosee • RTSP", "Endereço de vídeo • RTSP ou MJPEG", "V380 • protocolo local (experimental)", "Yoosee • ONVIF 5000"])
         self.mode.currentIndexChanged.connect(self.change)
         b.addWidget(self.mode)
         self.address = line("IP do aparelho, se não aparecer na lista")
@@ -794,6 +805,9 @@ class Connect(QWidget):
         self.address.setClearButtonEnabled(True)
         self.name = line("Nome opcional")
         b.addLayout(row(self.address, self.name))
+        self.ident = line("ID numérico da câmera no V380")
+        self.ident.setMaxLength(10)
+        b.addWidget(self.ident)
         self.stream = line("Endereço de vídeo sem usuário ou senha")
         self.stream.textEdited.connect(self.stream_changed)
         b.addWidget(self.stream)
@@ -826,6 +840,8 @@ class Connect(QWidget):
             self.low,
             self.devices,
             self.stream,
+            self.ident,
+            self.window_btn,
             self.router_btn,
             self.import_btn,
         ]
@@ -858,17 +874,20 @@ class Connect(QWidget):
     def change(self, *_):
         i = self.mode.currentIndex()
         self.pw.clear()
-        self.low.setVisible(i in (1, 2))
+        self.low.setVisible(i in (1, 2, 4))
+        self.ident.setVisible(i == 4)
         self.stream.setVisible(i == 3)
         self.address.setVisible(i != 3)
         self.address.setPlaceholderText("IP da câmera ou do gravador")
-        self.go.setText("Conectar e abrir canais" if i == 0 else "Conectar câmera")
+        self.go.setText("Conectar e abrir canais" if i in (0,5) else "Conectar câmera")
         self.instructions = (
             [
                 "Selecione sua câmera ou gravador. Use a conta de vídeo do aparelho, se exigida. Nunca informe a senha do roteador aqui.",
                 "Confira no V380 se o vídeo local está habilitado. Este modo usa RTSP sem exigir ONVIF. Algumas câmeras-lâmpada só funcionam no app de fábrica.",
                 "No Yoosee, procure Configurações → Conexão NVR. Use o usuário e a senha de vídeo definidos na câmera.",
                 "Cole a URL local da câmera ou do NVR. Informe a conta de vídeo nos campos acima, se necessária.",
+                "Confira o ID no V380. Use apenas a conta local da câmera em uma rede de confiança. Senha de até 15 bytes. Sem ONVIF.",
+                "Para câmeras Yoosee com Conexão NVR ativa. Use a conta de vídeo definida no aplicativo. O Safe App solicita os canais diretamente pela porta 5000.",
             ][i]
         )
         self.credentials()
@@ -905,7 +924,7 @@ class Connect(QWidget):
         if ok:
             count = self.add_clients(text, "Roteador")
             if count:
-                self.summary.setText(f"ONVIF • {self.onvif_count}    |    A confirmar • {self.devices.count() - self.onvif_count}")
+                self.summary.setText(f"V380 • {self.native_count}   ONVIF • {self.onvif_count}   A confirmar • {self.devices.count() - self.onvif_count - self.native_count}")
             self.hint.setText(f"Novos endereços locais adicionados • {count}. Selecione apenas um aparelho que você reconheça." if count else "Nenhum IP local novo. Confira a rede e se o endereço já aparece na lista.")
 
     def add_clients(self, text, source):
@@ -929,6 +948,7 @@ class Connect(QWidget):
         self.pw.clear()
         self.stream.clear()
         self.host_url = ""
+        self.ident.clear()
         self.devices.clearSelection()
         self.devices.setCurrentRow(-1)
         self.invalidate()
@@ -941,17 +961,21 @@ class Connect(QWidget):
         self.pw.clear()
         self.user.clear()
         self.stream.clear()
+        self.ident.setText(item.data(Qt.UserRole + 3) or "")
         self.host_url = device or ""
         self.address.setText(ip)
         self.name.setText(item.data(Qt.UserRole + 1) or "")
-        self.mode.setCurrentIndex(0)
-        self.msg.setText("Confira o aparelho selecionado antes de conectar." if device else "Tipo desconhecido. Confirme que o IP pertence à sua câmera antes de informar a conta.")
+        self.mode.setCurrentIndex(4 if self.ident.text() else 0)
+        self.msg.setText("Confirme o ID antes de conectar." if self.ident.text() else "Confira o aparelho selecionado antes de conectar." if device else "Tipo desconhecido. Confirme que o IP pertence à sua câmera antes de informar a conta.")
 
     def scan(self):
         if self.scan_running or self.busy:
             return
         self.scan_running = True
         self.devices.clear()
+        self.ident.clear()
+        self.native_count = 0
+        self.native_error = False
         self.host_url = ""
         self.pw.clear()
         self.user.clear()
@@ -977,8 +1001,13 @@ class Connect(QWidget):
             if entry.ip().toString() in ips and 0 < entry.prefixLength() <= 30
         ]
         q = self.inbox
+        networks = list(self.networks)
 
         def work():
+            try:
+                v380.discover(networks, lambda ip, ident: q.put(("v380", (ip, ident))))
+            except OSError:
+                q.put(("v380_error", None))
             try:
                 nearby(ips, lambda url, name: q.put(("device", (url, name))))
                 ok = True
@@ -1010,9 +1039,17 @@ class Connect(QWidget):
                 "Use uma URL RTSP ou HTTP local sem credenciais." if i == 3 else "Selecione um aparelho ou informe o IP local exibido pelo roteador."
             )
             return
+        if i == 4:
+            try:
+                v380.login_packet(self.ident.text(), self.user.text().strip(), self.pw.text())
+            except v380.CameraError as error:
+                self.msg.setText(str(error))
+                return
         device = (self.host_url if i == 0 else "") or (
             f"http://{ip}/onvif/device_service" if i == 0 else ""
         )
+        if i == 5:
+            device = f"http://{ip}:5000/onvif/device_service"
         if not self.user.text().strip() and self.pw.text():
             self.msg.setText("Informe o usuário local correspondente à senha.")
             return
@@ -1022,9 +1059,9 @@ class Connect(QWidget):
         self.go.setEnabled(False)
         for w in self.controls:
             w.setEnabled(False)
-        self.msg.setText("Consultando os canais…" if not i else "Testando o vídeo…")
+        self.msg.setText("Consultando os canais…" if i in (0,5) else "Testando o vídeo…")
         title = self.name.text().strip() or (
-            ["Câmera", "V380", "Yoosee", "Vídeo"][i] + " · " + ip.split(".")[-1]
+            ["Câmera", "V380", "Yoosee", "Vídeo", "V380", "Yoosee"][i] + " · " + ip.split(".")[-1]
         )
         self.config = dict(
             name=title,
@@ -1033,10 +1070,14 @@ class Connect(QWidget):
             pw=self.pw.text(),
             record=self.rec.isChecked(),
         )
+        if i == 4:
+            self.config.update(v380=self.ident.text(), low=self.low.isChecked())
+            self.begin([(title, f"v380://{ip}/{self.ident.text()}")])
+            return
         if i == 3:
             self.begin([(title, url)])
             return
-        if i:
+        if i in (1, 2):
             url = camera_url(["", "V380", "Yoosee"][i], ip, self.low.isChecked())
             self.begin([(title, url)])
             return
@@ -1124,6 +1165,8 @@ class Connect(QWidget):
             )
             return
         if not self.accepted:
+            if self.failures and self.failures[0].startswith("V380"):
+                return self.finish(self.failures[0])
             if "Acesso negado" in self.failures:
                 return self.finish("Acesso negado. Confira a conta e a senha de vídeo.")
             return self.finish(
@@ -1137,6 +1180,7 @@ class Connect(QWidget):
         self.pw.clear()
         self.name.clear()
         self.stream.clear()
+        self.ident.clear()
         self.user.clear()
         self.address.clear()
         self.host_url = ""
@@ -1170,7 +1214,17 @@ class Connect(QWidget):
     def poll(self):
         while not self.inbox.empty():
             kind, data = self.inbox.get()
-            if kind == "device":
+            if kind == "v380":
+                ip, ident = data
+                item = QListWidgetItem(f"V380 · ID …{ident[-4:]}    •    {ip}")
+                item.setData(Qt.UserRole + 2, ip)
+                item.setData(Qt.UserRole + 3, ident)
+                self.devices.addItem(item)
+                self.native_count += 1
+            elif kind == "v380_error":
+                self.native_error = True
+                self.summary.setText("Busca V380 indisponível • consultando ONVIF…")
+            elif kind == "device":
                 url, title = data
                 item = QListWidgetItem(
                     (title or "Dispositivo ONVIF")
@@ -1183,7 +1237,7 @@ class Connect(QWidget):
                 self.summary.setText(f"Encontrados até agora: {self.devices.count()}")
             elif kind == "network":
                 self.routes, neighbors = data
-                self.onvif_count = self.devices.count()
+                self.onvif_count = self.devices.count() - self.native_count
                 self.add_clients(" ".join(neighbors), "Windows")
                 gateways = list(dict.fromkeys(r[1] for r in self.routes))
                 self.network_info.setText(
@@ -1196,12 +1250,12 @@ class Connect(QWidget):
                 self.import_btn.setEnabled(not self.busy)
                 self.router_btn.setEnabled(not self.busy)
                 n = self.onvif_count
-                unknown = self.devices.count() - n
+                unknown = self.devices.count() - n - self.native_count
                 self.summary.setText(
-                    (f"ONVIF • {n}" if n else "Nenhuma resposta ONVIF" if data else "Busca ONVIF indisponível")
+                    ("Busca V380 indisponível   |   " if self.native_error else f"V380 • {self.native_count}    |    ") + (f"ONVIF • {n}" if n else "Nenhuma resposta ONVIF" if data else "Busca ONVIF indisponível")
                     + (f"    |    A confirmar • {unknown}" if unknown else "")
                 )
-                if n == 1 and not self.address.text() and not self.pw.text() and not self.busy and self.mode.currentIndex() == 0:
+                if n + self.native_count == 1 and not self.address.text() and not self.pw.text() and not self.busy and self.mode.currentIndex() == 0:
                     self.devices.setCurrentRow(0)
                 self.hint.setText(
                     "Selecione sua câmera. Os IPs a confirmar podem ser outros aparelhos ou registros antigos."
@@ -1338,6 +1392,25 @@ class Home(QWidget):
         if not self.items:
             self.empty.scan()
 
+    def share_window(self):
+        if self.empty.busy:
+            return
+        try:
+            from window_input import WindowPicker
+            picker = WindowPicker(self)
+        except (ImportError, RuntimeError, OSError):
+            return alert(self, "Captura indisponível. Esta função requer o módulo Qt Multimedia.")
+        if picker.exec() and picker.capture and picker.add.isEnabled():
+            self.items.append(picker.take(self))
+            self.layout_tiles()
+        else:
+            picker.clear_capture()
+        picker.deleteLater()
+
+    def reconnect(self, s):
+        self.discard(s)
+        self.layout_tiles()
+
     def find_cameras(self):
         self.stack.setCurrentIndex(2)
         self.live.setChecked(False)
@@ -1380,12 +1453,14 @@ class Home(QWidget):
     def discard(self, s):
         t = self.tiles.pop(s["id"])
         t.feed.stop.set()
+        if "capture" in s:
+            s["capture"].close()
         self.grid.removeWidget(t)
         t.deleteLater()
 
     def persist(self):
         try:
-            save(self.items)
+            save([s for s in self.items if "capture" not in s])
         except OSError:
             alert(self, "Falha ao salvar a configuração neste computador.")
 
@@ -1484,6 +1559,8 @@ class Home(QWidget):
         s = next((s for s in self.items if s["id"] == self.filter.currentData()), None)
         if not s:
             return alert(self, "Selecione uma câmera ou canal no filtro.")
+        if s.get("v380") or "capture" in s:
+            return alert(self, "Este canal permite consultar apenas as gravações feitas neste PC.")
         if not s.get("device"):
             return alert(
                 self,
@@ -1578,6 +1655,9 @@ class Home(QWidget):
             e.ignore()
             return
         self.empty.cancel()
+        for s in self.items:
+            if "capture" in s:
+                s["capture"].close()
         for job in self.jobs:
             job.stop.set()
         self.timer.stop()
