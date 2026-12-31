@@ -19,7 +19,7 @@ def lan(ip):
 
 def certificate(ip):
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Safe App")])
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "SafeCam")])
     now = datetime.now(timezone.utc)
     cert = (
         x509.CertificateBuilder()

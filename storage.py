@@ -62,16 +62,45 @@ def open_vault(blob, pin):
     return entries
 
 
+WINDOWS = os.name == "nt"
+_session = []
+
+
+def normalize(entries):
+    if not isinstance(entries, list):
+        raise ValueError("Invalid catalog")
+    result = []
+    for item in entries:
+        if isinstance(item, str):  # Old .safe imports stored only passwords.
+            item = dict(label="", user="", pw=item)
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ("label", "user", "pw")):
+            raise ValueError("Invalid entry")
+        result.append({k: item[k] for k in ("label", "user", "pw")})
+    return result
+
+
 def remember(entries):
-    if os.name == "nt":
-        path = ROOT / "vault.dat"
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(protect(json.dumps(entries).encode(), True))
-        tmp.replace(path)
+    entries = normalize(entries)
+    if not WINDOWS:
+        _session[:] = entries
+        return
+    from tempfile import NamedTemporaryFile
+    encrypted = protect(json.dumps(entries).encode(), True)
+    ROOT.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=ROOT, delete=False) as output:
+        tmp = Path(output.name)
+        try:
+            output.write(encrypted)
+            output.close()
+            tmp.replace(ROOT / "vault.dat")
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def remembered():
+    if not WINDOWS:
+        return normalize(_session)
     path = ROOT / "vault.dat"
-    if os.name == "nt" and path.exists():
-        return json.loads(protect(path.read_bytes(), False))
-    return []
+    if not path.exists():
+        return []
+    return normalize(json.loads(protect(path.read_bytes(), False)))

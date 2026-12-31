@@ -1,7 +1,4 @@
 @echo off
-setlocal
-if exist "%~dp0instalar\SafeApp-Windows.exe" (
-    start "" "%~dp0instalar\SafeApp-Windows.exe"
-) else (
-    start "" "https://github.com/thiago-vilar/safe_app/tree/main/instalar"
-)
+echo SafeCam - consulte windows\README.md para a versao atual.
+echo A distribuicao automatica esta suspensa. Nao execute instaladores antigos.
+pause

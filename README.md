@@ -1,16 +1,23 @@
-# Safe App 0.4.1 • Windows e visualizador Android 0.3
+# SafeCam 0.7.0
 
-**[Distribuição Windows suspensa por alerta de antivírus](instalar/README.md)**. Não execute o atualizador 0.4.1 nem o instalador 0.3.1.
+Monitor de câmeras locais para Windows e visualizador para Android. O repositório continua em `thiago-vilar/safe_app` para preservar as referências existentes. A distribuição automática do Windows segue suspensa. Consulte os [avisos sobre os instaladores antigos](instalar/README.md) e o [guia da versão de teste](windows/README.md).
 
-![Barra do Safe App](instalar/barra.png)
+## Primeira câmera
 
-## Primeira conexão
+1. Abra **+ Câmeras** e selecione o IP correto ou informe o endereço exibido no aplicativo da câmera. A lista pode incluir outros aparelhos.
+2. Escolha o modo de conexão. Para Yoosee ou V380, selecione a marca. Confirme que o modelo oferece o modo escolhido.
+3. Use **Usar senha** para escolher uma entrada ou digite a senha local quando exigida. Clique em **Conectar**. Só serão adicionados canais que produzirem imagem.
+4. O programa sugere um nome. Para alterá-lo, gravar no PC ou escolher vídeo leve quando disponível, abra **Mais opções**.
 
-1. Abra o Safe App na mesma rede das câmeras. Sem canais cadastrados ele inicia a busca ONVIF automaticamente. Para adicionar outros aparelhos clique em **+ Câmeras**.
-2. Selecione o dispositivo correto. A busca usa WS-Discovery e não envia senhas. Informe sua conta de vídeo local ou selecione uma senha pelo cofre. Clique em **Conectar e abrir canais**.
-3. O app reúne perfis com o mesmo identificador de origem, testa até quatro canais em paralelo e salva os que fornecerem imagem. Alguns NVRs não disponibilizam os canais para outros aplicativos.
-4. Se a lista ficar vazia, escolha **V380** ou **Yoosee**. Informe o IP local e os dados de vídeo. O app monta a URL RTSP. Para modelos com outro caminho ou porta, use **Configuração avançada**. Câmeras restritas à nuvem do fabricante não são compatíveis com esse modo.
-5. A gravação no PC é opcional. As prévias e o histórico remoto dependem dos canais e serviços oferecidos pelo aparelho.
+## Catálogo de senhas do Windows
+
+Use **Senhas → + Nova senha**. Só a senha é obrigatória. Um apelido identifica a entrada e um usuário local opcional evita digitá-lo nas próximas conexões. Também é possível editar, excluir e importar um cofre .safe. O catálogo só preenche os campos após escolha explícita. O aplicativo não percorre a lista para tentar logins.
+
+O catálogo usa a proteção de dados da conta do Windows em `%LOCALAPPDATA%\SafeApp\vault.dat`. A pasta original foi mantida por compatibilidade. Alterar uma entrada não altera as credenciais dos canais já salvos. Para atualizar um canal, use a configuração dele. Nunca publique senhas no repositório. Em outros sistemas, o catálogo existe só durante a sessão.
+
+## Desenvolvimento
+
+Com Git instalado, clone o projeto em uma pasta nova com `git clone https://github.com/thiago-vilar/safe_app.git SafeCam`. Na pasta do projeto, use Python 3.12 ou 3.13 x64 em um ambiente virtual. Instale as dependências de `requirements.txt` e execute `python main.py`. O código do visualizador está em [android](android/README.md). O APK 0.3 anterior ainda exibe o nome Safe App.
 
 ## Como usar cada origem
 
@@ -34,11 +41,4 @@
 
 ## Testes
 
-Execute python -m unittest -v com as dependências instaladas ou runtime\python.exe -m unittest -v no pacote portátil. Os simuladores locais exercitam quatro fluxos, MKV, reprodução, SOAP e RTSP com horário. A validação de DPAPI requer Windows. O teste não acessa câmeras reais.
-
-## Revisão 0.2
-
-- Teste de imagem antes do cadastro, conferência de IPv4 entre ONVIF e vídeo e aviso ao alterar o IP do serviço.
-- A tela de histórico consulta cartão ou NVR em uma janela própria, sem editar o canal. A pasta do PC é lida em segundo plano com páginas de 200 itens.
-- Ajustes em perda de sinal, erros de autenticação e posição de reprodução. A visualização ampliada limpa a última imagem quando o canal é marcado como desconectado.
-- Testes locais em Linux com Qt sem monitor. Dez passaram, um exclusivo do Windows foi pulado. Não houve validação com o ST-8177, Yoosee, V380, redes domésticas reais ou execução nativa no Windows. Confirme o funcionamento no seu equipamento antes de depender das gravações.
+Execute python -m unittest -v com as dependências instaladas. Os simuladores locais exercitam quatro fluxos, MKV, reprodução, SOAP e RTSP com horário. A validação de DPAPI requer Windows. O teste não acessa câmeras reais.

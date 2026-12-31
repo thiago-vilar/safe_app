@@ -1,4 +1,4 @@
-# Safe App • Distribuição para Windows suspensa
+# SafeCam • Distribuição para Windows suspensa
 
 ## Atualizador 0.4.1 retirado em 30/12/2026
 
@@ -10,7 +10,7 @@ O aviso do aplicativo é genérico e não confirma a causa da falha. Preserve as
 
 Foi relatado um alerta de antivírus no download do instalador 0.3.1. A causa ainda não foi confirmada. Não baixe nem execute cópias anteriores. Mantenha a proteção ativa e o arquivo em quarentena.
 
-## [Baixar para Android 8 ou superior](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/SafeApp-0.3-Android.apk)
+## [Android 8 ou superior • versão anterior Safe App 0.3](https://github.com/thiago-vilar/safe_app/raw/refs/heads/main/instalar/SafeApp-0.3-Android.apk)
 
 O Android exibe as câmeras do computador pela rede de casa. Mantenha o PC ligado com o programa aberto.
 

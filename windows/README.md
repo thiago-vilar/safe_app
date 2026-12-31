@@ -1,17 +1,21 @@
-# Safe App • Windows x64 • MSI de teste 0.6.1
+# SafeCam • Windows x64 • MSI de teste 0.7.0
 
 Distribuição pública suspensa. O instalador antigo e o atualizador externo foram retirados após alertas de segurança. Não execute nenhum deles. Os arquivos Setup.cs e Update.cs são históricos e não entram no MSI.
+
+## Mudança de nome e senhas
+
+O SafeCam mantém a família MSI do Safe App e o diretório de dados anterior. Feche o aplicativo antes de atualizar. A troca de nome exige instalação manual do novo MSI. As versões anteriores verificam a identidade antiga. O catálogo fica em **Senhas**, no topo, e a seleção de conta em **Usar senha**. Apenas o Windows salva o catálogo em disco.
 
 ## Verificar uma câmera sem abrir o roteador
 
 1. Confira o IP local no app da câmera. No Yoosee, procure o ID do dispositivo e a opção **Conexão NVR** em Configurações ou Mais. Quando disponível, ative-a e defina a senha de vídeo local.
 2. Selecione o IP em **+ Câmeras**. Em um endereço não identificado, isso inicia um teste sem senha de RTSP (554) e de ONVIF (80 e 5000). Também é possível digitar o IP e clicar em **Testar IP**. Um IP na lista pode ser outro aparelho ou um registro antigo do Windows. Uma resposta de serviço não comprova a identidade nem garante vídeo.
 3. Escolha **Yoosee** ou **V380**, confira o modo e informe a conta local apenas para a câmera identificada. Clique em **Conectar**. Para Yoosee, o vídeo RTSP usa /onvif1 ou, com vídeo leve, /onvif2. Há também a opção ONVIF 5000. Se não vier resposta, confira o IP atual, a rede e o suporte do modelo ao vídeo local. O acesso à nuvem no celular pode funcionar mesmo com o vídeo local desativado.
-4. **Painel do roteador** é opcional. O Safe App confere se existe resposta HTTPS ou HTTP antes de chamar o navegador, sem solicitar login. Se o painel só aceitar HTTP, evite enviar credenciais por esse canal. Para compartilhar uma janela já aberta, use **Capturar janela do PC**.
+4. **Painel do roteador** é opcional. O SafeCam confere se existe resposta HTTPS ou HTTP antes de chamar o navegador, sem solicitar login. Se o painel só aceitar HTTP, evite enviar credenciais por esse canal. Para compartilhar uma janela já aberta, use **Capturar janela do PC**.
 
 ## Câmeras sem descoberta ONVIF
 
-A versão de teste 0.6.1 acrescenta dois caminhos. Os ensaios usaram respostas simuladas, H.264 gerado localmente, quadros Qt e leitura das gravações. Não houve validação em Windows com câmeras físicas. O MSI de teste não tem assinatura. Não contorne bloqueios do Windows.
+A versão de teste 0.7.0 oferece as opções abaixo. Os ensaios usaram respostas simuladas, H.264 gerado localmente, quadros Qt e leitura das gravações. Não houve validação em Windows com câmeras físicas. O MSI de teste não tem assinatura. Não contorne bloqueios do Windows.
 
 ### V380 local experimental
 
@@ -23,19 +27,19 @@ O protocolo legado aceita até 15 bytes de senha neste cliente. Não reduza a se
 
 Quando o aparelho oferecer Conexão NVR, use **Yoosee • ONVIF 5000** ou **Yoosee • RTSP**. Não há cliente P2P nativo Yoosee. Para câmeras que só exibem vídeo pelo fabricante, abra a transmissão em um cliente oficial compatível para PC ([V380](https://www.macro-video.com/en/support/support-download) ou [Yoosee](https://www.yoosee.co/)). Faça o login diretamente nele.
 
-Em **+ Câmeras → Capturar janela do PC**, selecione a janela, confira **Ver prévia** e confirme a adição. A captura abrange tudo que aparecer nessa janela, inclusive notificações e menus. A sessão móvel, se autorizada, recebe todos os canais. Mantenha o cliente aberto, conectado e com o vídeo visível. Uma janela minimizada, protegida ou renderizada de forma incompatível pode resultar em imagem preta, parada ou indisponível. Uma janela com várias câmeras resulta em um único canal. Ao fechar o Safe App, será necessário selecionar a janela novamente.
+Em **+ Câmeras → Capturar janela do PC**, selecione a janela, confira **Ver prévia** e confirme a adição. A captura abrange tudo que aparecer nessa janela, inclusive notificações e menus. A sessão móvel, se autorizada, recebe todos os canais. Mantenha o cliente aberto, conectado e com o vídeo visível. Uma janela minimizada, protegida ou renderizada de forma incompatível pode resultar em imagem preta, parada ou indisponível. Uma janela com várias câmeras resulta em um único canal. Ao fechar o SafeCam, será necessário selecionar a janela novamente.
 
 A gravação local é opcional. Para estes dois novos tipos de entrada, o programa recodifica a imagem em H.264 sem áudio e salva segmentos MKV no PC. O histórico local inclui essas gravações.
 
 ## Instalação gerenciada
 
-O MSI usa ProgramFiles64Folder\\Safe App e ALLUSERS=1. O Windows Installer controla os arquivos, os atalhos na área de trabalho e no menu Iniciar e a desinstalação. O aplicativo roda sem elevação. Os dados em %LOCALAPPDATA%\\SafeApp ficam separados por usuário. As cópias portáteis em Downloads ficam intactas.
+O MSI usa ProgramFiles64Folder\\SafeCam e ALLUSERS=1. O Windows Installer controla os arquivos, os atalhos na área de trabalho e no menu Iniciar e a desinstalação. O aplicativo roda sem elevação. Os dados em %LOCALAPPDATA%\\SafeApp ficam separados por usuário. As cópias portáteis em Downloads ficam intactas.
 
 A partir da 0.5.2, Atualizar (Ctrl+U) consulta o canal do Windows. As versões 0.5.0 e 0.5.1 apenas consultam o canal e precisam de uma instalação manual inicial. A distribuição automática segue pausada. O MSI de teste não é assinado.
 
-Para liberar uma versão futura, assinar o MSI com Authenticode, validar a assinatura e testar no Windows. Publicar o arquivo SafeApp-X.Y.Z-x64.msi na release vX.Y.Z do repositório. Só após validação, definir no arquivo instalar/versao.json os campos status (released), msi_version (X.Y.Z), msi_size (tamanho em bytes) e msi_sha256 (hash hexadecimal minúsculo do arquivo assinado). Usar status suspended para pausar a distribuição. O cliente verifica tamanho, hash, confiança do Windows, nome, família e versão do MSI antes de solicitar a instalação interativa. A confiança depende da segurança do repositório e do Windows. Não há fixação de certificado do editor.
+Para liberar uma versão futura, assinar o MSI com Authenticode, validar a assinatura e testar no Windows. Publicar o arquivo SafeCam-X.Y.Z-x64.msi na release vX.Y.Z do repositório. Só após validação, definir no arquivo instalar/versao.json os campos status (released), msi_version (X.Y.Z), msi_size (tamanho em bytes) e msi_sha256 (hash hexadecimal minúsculo do arquivo assinado). Usar status suspended para pausar a distribuição. O cliente verifica tamanho, hash, confiança do Windows, nome, família e versão do MSI antes de solicitar a instalação interativa. A confiança depende da segurança do repositório e do Windows. Não há fixação de certificado do editor.
 
-O Safe App fecha para o Windows Installer prosseguir. A gravação no computador para nesse momento. Reabra o programa pelo menu Iniciar após a instalação ou o cancelamento.
+O SafeCam fecha para o Windows Installer prosseguir. A gravação no computador para nesse momento. Reabra o programa pelo menu Iniciar após a instalação ou o cancelamento.
 
 ## Construção de teste
 
@@ -49,6 +53,6 @@ Validar a origem e a assinatura do MSI, analisar com o Defender atualizado e tes
 
 A ferramenta windows/publish_msi.py é exclusiva da manutenção. Ela não entra no MSI. Requer Python 3.11+, requests e GitHub CLI autenticado com permissão de publicação. O MSI deve vir do código revisado da versão a ser lançada. Confira o assinante antes da aprovação.
 
-1. Use o MSI já assinado pelo serviço do projeto ou, com o certificado de assinatura de código no repositório do Windows e o SignTool do SDK no PATH, execute `python windows/publish_msi.py SafeApp-0.6.1-x64.msi --certificate IDENTIFICADOR_PUBLICO`. O resultado fica em signed. A chave privada permanece com o provedor. Nunca inclua segredos no Git.
-2. Para conferir o MSI assinado e exibir o hash, execute `python windows/publish_msi.py signed/SafeApp-0.6.1-x64.msi`. Valide o pacote no Windows, inclusive o upgrade da versão 0.5.2 e a análise pelo Defender.
-3. Somente após a aprovação, execute `python windows/publish_msi.py signed/SafeApp-0.6.1-x64.msi --publish --approved-sha256 HASH_APROVADO`. A ferramenta publica o MSI no GitHub Releases ou reutiliza uma versão pública existente, baixa a cópia pelo mesmo caminho do aplicativo e verifica novamente assinatura, identidade, tamanho e hash antes de alterar o canal. Se a verificação pública falhar, o canal permanece inalterado. Confira e retire manualmente qualquer release defeituosa. Uma atualização concorrente no canal interrompe a gravação.
+1. Use o MSI já assinado pelo serviço do projeto ou, com o certificado de assinatura de código no repositório do Windows e o SignTool do SDK no PATH, execute `python windows/publish_msi.py SafeCam-0.7.0-x64.msi --certificate IDENTIFICADOR_PUBLICO`. O resultado fica em signed. A chave privada permanece com o provedor. Nunca inclua segredos no Git.
+2. Para conferir o MSI assinado e exibir o hash, execute `python windows/publish_msi.py signed/SafeCam-0.7.0-x64.msi`. Valide o pacote no Windows, inclusive o upgrade da versão 0.5.2 e a análise pelo Defender.
+3. Somente após a aprovação, execute `python windows/publish_msi.py signed/SafeCam-0.7.0-x64.msi --publish --approved-sha256 HASH_APROVADO`. A ferramenta publica o MSI no GitHub Releases ou reutiliza uma versão pública existente, baixa a cópia pelo mesmo caminho do aplicativo e verifica novamente assinatura, identidade, tamanho e hash antes de alterar o canal. Se a verificação pública falhar, o canal permanece inalterado. Confira e retire manualmente qualquer release defeituosa. Uma atualização concorrente no canal interrompe a gravação.

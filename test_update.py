@@ -76,7 +76,7 @@ class UpdateTests(TestCase):
         import main
         import time
         app = main.QApplication.instance() or main.QApplication([])
-        with (patch.object(main, "VIDEOS", self.root),
+        with (patch.object(main, "updater", updater), patch.object(main, "VIDEOS", self.root),
               patch.object(main, "load", return_value=[]),
               patch.object(main.Connect, "scan"),
               patch.object(updater, "fetch", return_value=b'{"status":"suspended"}') as fetch):

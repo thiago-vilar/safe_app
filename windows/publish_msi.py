@@ -18,7 +18,7 @@ else:
 REPO = "thiago-vilar/safe_app"
 FEED = "instalar/versao.json"
 TAG = "v" + managed.VERSION
-NAME = f"SafeApp-{managed.VERSION}-x64.msi"
+NAME = f"SafeCam-{managed.VERSION}-x64.msi"
 
 
 def digest(path):
@@ -64,7 +64,7 @@ def publish(path, metadata):
         raise ValueError("A versão está em rascunho ou pré-lançamento. Revise antes de liberar.")
     if not existing:
         gh("release", "create", TAG, str(path), "--repo", REPO,
-           "--target", "main", "--title", "Safe App " + managed.VERSION,
+           "--target", "main", "--title", "SafeCam " + managed.VERSION,
            "--notes", "Instalação para Windows x64 pelo Windows Installer.")
     # Use the exact public URL, size, redirect rules and trust checks used by 0.5.2.
     with tempfile.TemporaryDirectory() as directory:

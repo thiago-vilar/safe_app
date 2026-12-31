@@ -27,7 +27,7 @@ class Capture(QObject):
 class WindowPicker(QDialog):
     def __init__(self, home):
         super().__init__(home)
-        self.setWindowTitle("Safe App • Compartilhar janela")
+        self.setWindowTitle("SafeCam • Compartilhar janela")
         self.resize(680, 530)
         self.capture = None
         self.last = 0
@@ -79,7 +79,7 @@ class WindowPicker(QDialog):
         self.clear_capture()
         self.choices.clear()
         self.windows = [w for w in QWindowCapture.capturableWindows()
-                        if w.isValid() and w.description() and not w.description().startswith("Safe App")]
+                        if w.isValid() and w.description() and not w.description().startswith(("SafeCam", "Safe App"))]
         self.windows.sort(key=lambda w: not any(t in w.description().lower() for t in ("v380", "yoosee", "cms")))
         for w in self.windows:
             self.choices.addItem(w.description()[:90])

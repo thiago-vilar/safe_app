@@ -1,4 +1,4 @@
-"""Fetch only published Safe App MSI releases. Windows handles trust, elevation and installation."""
+"""Fetch only published SafeCam MSI releases. Windows handles trust, elevation and installation."""
 import ctypes as c
 import hashlib
 from pathlib import Path
@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 import requests
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 FEED = "https://raw.githubusercontent.com/thiago-vilar/safe_app/main/instalar/versao.json"
 RELEASES = "https://github.com/thiago-vilar/safe_app/releases/download"
 FAMILY = "{DAFD11C6-847B-4CEA-93BD-E0B02280D73F}"
@@ -52,7 +52,7 @@ def verify_msi(path, expected):
     if msi.MsiOpenDatabaseW(str(path), None, c.byref(db)):
         raise ValueError("database")
     try:
-        for key, value in (("ProductName", "Safe App"), ("UpgradeCode", FAMILY), ("ProductVersion", expected)):
+        for key, value in (("ProductName", "SafeCam"), ("UpgradeCode", FAMILY), ("ProductVersion", expected)):
             view, record = d(), d()
             sql = f"SELECT `Value` FROM `Property` WHERE `Property`='{key}'"
             if msi.MsiDatabaseOpenViewW(db, sql, c.byref(view)):
@@ -132,8 +132,8 @@ def update(root, progress=lambda message: None):
     size, digest = info["msi_size"], info["msi_sha256"]
     if type(size) is not int or not 0 < size <= MAX_BYTES or not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError("metadata")
-    name = f"SafeApp-{target}-x64.msi"
-    folder = Path(tempfile.mkdtemp(prefix="SafeApp-MSI-"))
+    name = f"SafeCam-{target}-x64.msi"
+    folder = Path(tempfile.mkdtemp(prefix="SafeCam-MSI-"))
     path = folder / name
     try:
         download(f"{RELEASES}/v{target}/{name}", path, size, digest, progress)

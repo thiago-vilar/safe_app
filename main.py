@@ -1,7 +1,10 @@
 import sys, uuid, threading, queue, shutil
 from pathlib import Path
 import subprocess
-import updater
+if (Path(__file__).resolve().parent / "windows" / "managed.py").exists():
+    from windows import managed as updater
+else:
+    import updater
 import v380
 import ipaddress
 from devices import windows_network, client_addresses, camera_check, router_page
@@ -10,7 +13,7 @@ from PySide6.QtGui import QIcon
 APP_DIR = Path(__file__).resolve().parent
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtNetwork import QNetworkInterface
-from storage import open_vault, remember, remembered
+from catalog import open_catalog
 from mobile import Viewer, lan
 from urllib.parse import urlsplit
 from PySide6.QtWidgets import (
@@ -101,11 +104,11 @@ def row(*widgets):
 
 
 def alert(parent, t):
-    QMessageBox.information(parent, "Safe App", t)
+    QMessageBox.information(parent, "SafeCam", t)
 
 
 def confirm(parent, t):
-    return QMessageBox.question(parent, "Safe App", t) == QMessageBox.Yes
+    return QMessageBox.question(parent, "SafeCam", t) == QMessageBox.Yes
 
 
 def show_image(w, im):
@@ -262,7 +265,7 @@ class Setup(QDialog):
         self.user = line("Usuário local", s.get("user", ""))
         self.pw = line("Senha local", s.get("pw", ""))
         self.pw.setEchoMode(QLineEdit.Password)
-        self.vault = btn("Senhas locais", self.pick_password)
+        self.vault = btn("Usar senha", self.pick_password)
         self.url = line(
             "rtsp://192.168.1.20:554/caminho ou HTTP MJPEG", s.get("url", "")
         )
@@ -334,48 +337,13 @@ class Setup(QDialog):
         )
 
     def pick_password(self):
-        try:
-            values = remembered()
-        except Exception:
-            values = []
-        options = [f"Senha {i + 1}" for i in range(len(values))]
-        if options:
-            selected, ok = QInputDialog.getItem(
-                self,
-                "Senhas locais",
-                "Escolha uma senha para este canal",
-                options + ["Importar outro cofre"],
-                0,
-                False,
-            )
-            if not ok:
-                return
-            if selected in options:
-                self.pw.setText(values[options.index(selected)])
-                self.invalidate()
-                return
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Importar cofre privado", "", "Cofre Safe App (*.safe)"
-        )
-        if not path:
-            return
-        pin, ok = QInputDialog.getText(
-            self, "Abrir cofre", "Chave do documento", QLineEdit.Password
-        )
-        if not ok:
-            return
-        try:
-            values = open_vault(Path(path).read_bytes(), pin)
-            remember(values)
-        except Exception:
-            return alert(self, "Confira a chave do documento e o arquivo selecionado.")
-        options = [f"Senha {i + 1}" for i in range(len(values))]
-        selected, ok = QInputDialog.getItem(
-            self, "Senhas locais", "Escolha a senha desta câmera", options, 0, False
-        )
-        if ok:
-            self.pw.setText(values[options.index(selected)])
+        entry = open_catalog(self, pick=True)
+        if entry:
+            self.user.setText(entry["user"])
+            self.pw.setText(entry["pw"])
             self.invalidate()
+            if hasattr(self, "credentials"):
+                self.credentials()
 
     def invalidate(self, *_):
         self.profiles.clear()
@@ -507,16 +475,14 @@ class Setup(QDialog):
             url = endpoint(self.url.text())
             device = self.addr()
             self.check_host(url)
-            if not self.name.text().strip():
-                raise ValueError
         except Exception:
             return alert(
                 self,
-                "Informe nome e URL de vídeo com o mesmo IPv4 local do aparelho. Use os campos separados para usuário e senha.",
+                "Informe a URL de vídeo com o mesmo IPv4 local do aparelho. Use os campos separados para usuário e senha.",
             )
         self.value = dict(
             id=self.item.get("id", uuid.uuid4().hex),
-            name=self.name.text().strip(),
+            name=self.name.text().strip() or "Câmera · " + urlsplit(url).hostname,
             url=url,
             user=self.user.text(),
             pw=self.pw.text(),
@@ -674,14 +640,14 @@ class Tile(QFrame):
 class MobileDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("Safe App • Android")
+        self.setWindowTitle("SafeCam • Android")
         self.resize(510, 315)
         self.session = None
         b = QVBoxLayout(self)
         b.addWidget(label("Assistir no Android", "title"))
         b.addWidget(
             label(
-                "Escolha o IP deste PC na rede de casa. No celular, abra Safe App e digite esse IP. A sessão compartilha todos os canais atuais, sem áudio.",
+                "Escolha o IP deste PC na rede de casa. No celular, abra SafeCam e digite esse IP. A sessão compartilha todos os canais atuais, sem áudio.",
                 "sub",
             )
         )
@@ -811,7 +777,7 @@ class Connect(QWidget):
         self.address.textEdited.connect(self.edited)
         self.address.setClearButtonEnabled(True)
         self.name = line("Nome opcional")
-        b.addLayout(row(self.address, self.name))
+        b.addWidget(self.address)
         self.diagnosis = label("", "sub")
         self.diagnosis.setWordWrap(True)
         self.diagnosis.hide()
@@ -822,16 +788,23 @@ class Connect(QWidget):
         self.stream = line("Endereço de vídeo sem usuário ou senha")
         self.stream.textEdited.connect(self.stream_changed)
         b.addWidget(self.stream)
-        self.user = line("Usuário local")
-        self.pw = line("Senha de vídeo")
+        self.user = line("Usuário local, se exigido")
+        self.pw = line("Senha de vídeo, se exigida")
         self.pw.setEchoMode(QLineEdit.Password)
-        self.vault = btn("Senhas locais", self.pick_password)
-        b.addLayout(row(self.user, self.pw, self.vault))
+        self.vault = btn("Usar senha", self.pick_password)
+        b.addLayout(row(self.pw, self.vault))
+        self.more = QPushButton("Mais opções")
+        self.more.setCheckable(True)
+        self.more.toggled.connect(self.credentials)
+        self.pw.textChanged.connect(self.credentials)
+        b.addWidget(self.user)
         self.help = label("", "sub")
         self.help.setWordWrap(True)
         b.addWidget(self.help)
         self.rec = QCheckBox("Também gravar no computador")
         self.low = QCheckBox("Usar vídeo leve")
+        b.addWidget(self.more)
+        b.addWidget(self.name)
         b.addLayout(row(self.rec, self.low, None))
         self.go = btn("Conectar", self.connect_camera, True)
         b.addWidget(self.go)
@@ -852,6 +825,7 @@ class Connect(QWidget):
             self.devices,
             self.stream,
             self.ident,
+            self.more,
             self.window_btn, self.yoosee, self.v380_btn, self.check_btn,
             self.router_btn,
             self.import_btn,
@@ -870,8 +844,17 @@ class Connect(QWidget):
             ready = lan(local(host))
         except (TypeError, ValueError):
             ready = False
-        for w in (self.user, self.pw, self.vault, self.rec, self.go):
+        mode = self.mode.currentIndex()
+        extra = self.more.isChecked()
+        for w in (self.pw, self.vault, self.go, self.more):
             w.setVisible(ready)
+        self.more.setText("Menos opções" if extra else "Mais opções")
+        self.name.setVisible(ready and extra)
+        self.rec.setVisible(ready and (extra or self.rec.isChecked()))
+        self.low.setVisible(ready and (extra or self.low.isChecked()) and mode in (1, 2, 4))
+        self.user.setVisible(ready and (extra or mode == 4 or bool(self.pw.text()) or bool(self.user.text())))
+        self.ident.setVisible(ready and mode == 4)
+        self.check_btn.setVisible(ready and not direct)
         if not ready:
             self.help.setText("Cole o endereço local do vídeo, sem usuário e senha." if direct else
                               "Selecione o IP da câmera ou digite o endereço exibido no aplicativo dela. " + (self.instructions if self.mode.currentIndex() else "O acesso ao roteador é opcional."))
@@ -886,23 +869,22 @@ class Connect(QWidget):
 
     def change(self, *_):
         i = self.mode.currentIndex()
+        self.user.clear()
         self.pw.clear()
         self.check_btn.setVisible(i != 3)
         self.diagnosis.setVisible(i != 3 and bool(self.diagnosis.text()))
-        self.low.setVisible(i in (1, 2, 4))
-        self.ident.setVisible(i == 4)
         self.stream.setVisible(i == 3)
         self.address.setVisible(i != 3)
         self.address.setPlaceholderText("IP da câmera ou do gravador")
         self.go.setText(["Conectar e abrir canais", "Conectar V380", "Conectar Yoosee", "Abrir vídeo", "Conectar V380 por ID", "Conectar Yoosee por ONVIF"][i])
         self.instructions = (
             [
-                "Selecione sua câmera ou gravador. Use a conta de vídeo do aparelho, se exigida. Nunca informe a senha do roteador aqui.",
+                "Confirme o IP. Use apenas a conta de vídeo da câmera, se exigida.",
                 "Confira no V380 se o vídeo local está habilitado. Este modo usa RTSP sem exigir ONVIF. Algumas câmeras-lâmpada só funcionam no app de fábrica.",
                 "Yoosee → Configurações → Mais → Conexão NVR. Ative o vídeo local e use a senha RTSP criada lá. Não precisa de gravador.",
                 "Cole a URL local da câmera ou do NVR. Informe a conta de vídeo nos campos acima, se necessária.",
                 "Confira o ID no V380. Use apenas a conta local da câmera em uma rede de confiança. Senha de até 15 bytes. Sem ONVIF.",
-                "Para câmeras Yoosee com Conexão NVR ativa. Use a conta de vídeo definida no aplicativo. O Safe App solicita os canais diretamente pela porta 5000.",
+                "Para câmeras Yoosee com Conexão NVR ativa. Use a conta de vídeo definida no aplicativo. O SafeCam solicita os canais diretamente pela porta 5000.",
             ][i]
         )
         self.credentials()
@@ -958,7 +940,7 @@ class Connect(QWidget):
         if not self.address.text():
             self.address.setFocus()
         else:
-            self.user.setFocus()
+            self.pw.setFocus()
 
     def check_ip(self):
         if self.busy:
@@ -1046,16 +1028,21 @@ class Connect(QWidget):
         return len(candidates)
 
     def stream_changed(self, *_):
+        self.user.clear()
         self.pw.clear()
+        self.credentials()
         self.invalidate()
 
     def edited(self, *_):
+        self.user.clear()
         self.pw.clear()
+        self.name.clear()
         self.stream.clear()
         self.host_url = ""
         self.ident.clear()
         self.devices.clearSelection()
         self.devices.setCurrentRow(-1)
+        self.credentials()
         self.invalidate()
 
     def select(self, item, *_):
@@ -1063,8 +1050,11 @@ class Connect(QWidget):
             return
         device = item.data(Qt.UserRole)
         ip = item.data(Qt.UserRole + 2) or urlsplit(device).hostname
-        self.pw.clear()
         self.user.clear()
+        self.pw.clear()
+        self.more.setChecked(False)
+        self.rec.setChecked(False)
+        self.low.setChecked(False)
         self.stream.clear()
         self.ident.setText(item.data(Qt.UserRole + 3) or "")
         self.clear_check()
@@ -1076,6 +1066,7 @@ class Connect(QWidget):
         elif self.mode.currentIndex() == 3 or (device and self.mode.currentIndex() == 0):
             self.mode.setCurrentIndex(0)
         self.msg.setText("Confirme o ID antes de conectar." if self.ident.text() else "Confirme o IP antes de informar a conta de vídeo.")
+        self.credentials()
         if not device and not self.ident.text():
             self.check_ip()
 
@@ -1083,6 +1074,9 @@ class Connect(QWidget):
         if self.scan_running or self.busy:
             return
         self.scan_running = True
+        self.more.setChecked(False)
+        self.rec.setChecked(False)
+        self.low.setChecked(False)
         self.router_id += 1
         self.clear_check()
         self.devices.clear()
@@ -1167,7 +1161,8 @@ class Connect(QWidget):
         if i == 5:
             device = f"http://{ip}:5000/onvif/device_service"
         if not self.user.text().strip() and self.pw.text():
-            self.msg.setText("Informe o usuário local correspondente à senha.")
+            self.user.setFocus()
+            self.msg.setText("Para usar esta senha, informe o usuário local da câmera ou escolha uma conta salva.")
             return
         if not self.check_btn.isEnabled() and i == 0:
             self.msg.setText("Aguarde o resultado de Testar IP antes de conectar por ONVIF.")
@@ -1291,7 +1286,7 @@ class Connect(QWidget):
             if "Acesso negado" in self.failures:
                 return self.finish("Acesso negado. Confira a conta e a senha de vídeo.")
             if self.mode.currentIndex() == 2:
-                return self.finish("Sem imagem da Yoosee. Confirme o IP e a Conexão NVR no celular. Se o vídeo local estiver ativo, tente Usar vídeo leve ou Yoosee • ONVIF 5000.")
+                return self.finish("Sem imagem da Yoosee. Confirme o IP e a Conexão NVR no celular. Se o vídeo local estiver ativo, tente Mais opções → Usar vídeo leve ou Yoosee • ONVIF 5000.")
             if self.mode.currentIndex() == 1:
                 return self.finish("Sem imagem da V380. Se tiver o ID da câmera, selecione V380 • protocolo local e informe a conta local.")
             return self.finish("Sem imagem. Confira o endereço e o formato de vídeo oferecido pela câmera.")
@@ -1307,6 +1302,9 @@ class Connect(QWidget):
         self.user.clear()
         self.address.clear()
         self.host_url = ""
+        self.rec.setChecked(False)
+        self.low.setChecked(False)
+        self.more.setChecked(False)
         self.devices.setCurrentRow(-1)
         self.home.layout_tiles()
         if self.failures:
@@ -1321,6 +1319,9 @@ class Connect(QWidget):
         self.config = {}
         for w in self.controls:
             w.setEnabled(True)
+        if message.startswith("Acesso negado"):
+            self.more.setChecked(True)
+            self.user.setFocus()
         self.msg.setText(message)
 
     def cancel(self):
@@ -1333,6 +1334,7 @@ class Connect(QWidget):
         self.waiting = []
         self.config = {}
         self.accepted = []
+        self.user.clear()
         self.pw.clear()
         self.finish("")
 
@@ -1417,18 +1419,18 @@ class Connect(QWidget):
 class Home(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"Safe App {updater.VERSION}  •  Monitoramento local")
+        self.setWindowTitle(f"SafeCam {updater.VERSION}  •  Monitoramento local")
         self.restart = False
         self.updating = False
         self.results = queue.Queue()
         self.update_btn = btn("Atualizar", self.upgrade)
         self.update_btn.setShortcut("Ctrl+U")
-        self.update_btn.setAccessibleName("Atualizar Safe App")
+        self.update_btn.setAccessibleName("Atualizar SafeCam")
         self.update_status = label("", "sub")
         self.update_status.setWordWrap(True)
         self.update_status.hide()
-        self.update_btn.setToolTip("Ctrl+U • Verificar e instalar a versão assinada. O app reinicia ao atualizar e interrompe a gravação por alguns instantes.")
-        logo = QIcon(str(APP_DIR / "SafeApp.ico"))
+        self.update_btn.setToolTip("Ctrl+U • Verificar e instalar a versão assinada. O programa fecha e a gravação no computador para ao iniciar a instalação.")
+        logo = QIcon(str(APP_DIR / "SafeCam.ico"))
         self.setWindowIcon(logo)
         badge = QLabel()
         badge.setPixmap(logo.pixmap(34, 34))
@@ -1442,17 +1444,18 @@ class Home(QWidget):
         b.setSpacing(14)
         self.stack = QStackedWidget()
         self.count = label("", "sub")
-        self.count.setMinimumWidth(135)
+        self.catalog_btn = btn("Senhas", lambda: open_catalog(self))
         self.live = btn("Ao vivo", lambda: self.page(0))
         self.hist = btn("Histórico", lambda: self.page(1))
         for button in (self.live, self.hist):
             button.setCheckable(True)
         b.addLayout(
             row(
-                badge, label("SAFE", "logo"),
+                badge, label("SAFECAM", "logo"),
                 self.live,
                 self.hist,
                 btn("Celular", self.open_mobile),
+                self.catalog_btn,
                 self.update_btn,
                 None,
                 self.count,
@@ -1746,7 +1749,7 @@ class Home(QWidget):
             return
         self.updating = True
         self.update_btn.setEnabled(False)
-        self.update_status.setText(f"Safe App {updater.VERSION}   •   Verificando atualizações…")
+        self.update_status.setText(f"SafeCam {updater.VERSION}   •   Verificando atualizações…")
         self.update_status.show()
 
         def worker():
@@ -1787,7 +1790,7 @@ class Home(QWidget):
             self.restart = True
             self.close()
         elif result is False:
-            self.update_status.setText(f"Safe App {updater.VERSION}   •   Nenhuma atualização disponível.")
+            self.update_status.setText(f"SafeCam {updater.VERSION}   •   Nenhuma atualização disponível.")
         else:
             self.update_status.setText(result)
 
@@ -1810,15 +1813,15 @@ class Home(QWidget):
 if __name__ == "__main__":
     if sys.platform == "win32":
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ThiagoVilar.SafeApp")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ThiagoVilar.SafeCam")
     app = QApplication(sys.argv)
-    app.setWindowIcon(QIcon(str(APP_DIR / "SafeApp.ico")))
+    app.setWindowIcon(QIcon(str(APP_DIR / "SafeCam.ico")))
     app.setStyle("Fusion")
     app.setStyleSheet(CSS)
     VIDEOS.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(ROOT / "app.lock"))
     if not lock.tryLock(100):
-        alert(None, "O Safe App já está aberto ou a pasta local está indisponível.")
+        alert(None, "O SafeCam já está aberto ou a pasta local está indisponível.")
         sys.exit(1)
     try:
         home = Home()
@@ -1837,5 +1840,5 @@ if __name__ == "__main__":
         try:
             subprocess.Popen([sys.executable, "-B", "-X", "utf8", str(APP_DIR / "main.py")], cwd=APP_DIR)
         except OSError:
-            alert(None, "Atualização instalada. Abra o Safe App novamente.")
+            alert(None, "Atualização instalada. Abra o SafeCam novamente.")
     sys.exit(code)

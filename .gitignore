@@ -20,3 +20,7 @@ dist/
 *.idsig
 *.pem
 *.key
+*.msi
+*.pfx
+*.tmp
+*.log

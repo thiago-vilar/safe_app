@@ -13,8 +13,8 @@ from urllib.request import urlopen
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 UPGRADE = uuid.UUID("dafd11c6-847b-4cea-93bd-e0b02280d73f")
-VERSION = "0.6.1"
-MSI = f"SafeApp-{VERSION}-x64.msi"
+VERSION = "0.7.0"
+MSI = f"SafeCam-{VERSION}-x64.msi"
 node = ET.SubElement
 
 
@@ -49,35 +49,35 @@ def stage(base, cache):
                     raise ValueError("Duplicate " + path)
                 archive.extract(info, run)
     (run / "python313._pth").write_bytes(b"python313.zip\r\n.\r\n..\r\n")
-    for name in ("devices.py", "main.py", "video.py", "storage.py", "mobile.py", "SafeApp.ico", "v380.py", "extras.py", "window_input.py", "V380-LICENSE.txt"):
+    for name in ("devices.py", "main.py", "catalog.py", "video.py", "storage.py", "mobile.py", "SafeCam.ico", "v380.py", "extras.py", "window_input.py", "V380-LICENSE.txt"):
         shutil.copyfile(ROOT / name, dest / name)
     shutil.copyfile(HERE / "managed.py", dest / "updater.py")
     app = dest / "main.py"
     text = app.read_text(encoding="utf8")
     start = text.index("Ctrl+U • Verificar e instalar")
     end = text.index('"', start)
-    app.write_text(text[:start] + "Ctrl+U • Buscar atualização assinada. Ao iniciar a instalação, o Safe App fecha e as gravações no PC param." + text[end:], encoding="utf8")
+    app.write_text(text[:start] + "Ctrl+U • Buscar atualização assinada. Ao iniciar a instalação, o SafeCam fecha e as gravações no PC param." + text[end:], encoding="utf8")
     return dest
 
 
 def wix(base, dest):
     wixroot = ET.Element("Wix", xmlns="http://schemas.microsoft.com/wix/2006/wi")
-    product = node(wixroot, "Product", Id="*", Name="Safe App", Version=VERSION, Language="1033",
+    product = node(wixroot, "Product", Id="*", Name="SafeCam", Version=VERSION, Language="1033",
                    Manufacturer="Thiago Vilar", UpgradeCode=str(UPGRADE).upper())
     node(product, "Package", InstallerVersion="500", Compressed="yes", InstallScope="perMachine")
     node(product, "MajorUpgrade", DowngradeErrorMessage="Uma versão mais recente já está instalada.")
     node(product, "Media", Id="1", Cabinet="safe.cab", EmbedCab="yes")
-    node(product, "Icon", Id="SafeApp.exe", SourceFile="payload/SafeApp.ico")
-    node(product, "Property", Id="ARPPRODUCTICON", Value="SafeApp.exe")
+    node(product, "Icon", Id="SafeCam.exe", SourceFile="payload/SafeCam.ico")
+    node(product, "Property", Id="ARPPRODUCTICON", Value="SafeCam.exe")
     target = node(product, "Directory", Id="TARGETDIR", Name="SourceDir")
     for folder in ["DesktopFolder", "ProgramMenuFolder"]:
         node(target, "Directory", Id=folder)
     pf = node(target, "Directory", Id="ProgramFiles64Folder")
-    dirs = {dest: node(pf, "Directory", Id="INSTALLDIR", Name="Safe App")}
-    feature = node(product, "Feature", Id="Application", Title="Safe App", Level="1")
+    dirs = {dest: node(pf, "Directory", Id="INSTALLDIR", Name="SafeCam")}
+    feature = node(product, "Feature", Id="Application", Title="SafeCam", Level="1")
     for p in sorted(dest.rglob("*")):
         name = p.relative_to(dest).as_posix()
-        guid = uuid.uuid5(UPGRADE, name.lower())
+        guid = uuid.uuid5(UPGRADE, "safecam/" + name.lower())
         key = guid.hex
         if p.is_dir():
             dirs[p] = node(dirs[p.parent], "Directory", Id="D"+key, Name=p.name)
@@ -87,9 +87,9 @@ def wix(base, dest):
         file = node(comp, "File", Id="F"+key, Source=p.relative_to(base).as_posix(), KeyPath="yes")
         if name == "runtime/pythonw.exe":
             for folder in ["DesktopFolder", "ProgramMenuFolder"]:
-                node(file, "Shortcut", Id="Safe"+folder, Directory=folder, Name="Safe App",
+                node(file, "Shortcut", Id="Safe"+folder, Directory=folder, Name="SafeCam",
                      Arguments='-B -X utf8 "[INSTALLDIR]main.py"', WorkingDirectory="INSTALLDIR",
-                     Advertise="yes", Icon="SafeApp.exe", IconIndex="0")
+                     Advertise="yes", Icon="SafeCam.exe", IconIndex="0")
     ET.ElementTree(wixroot).write(base / "safe.wxs", encoding="utf-8", xml_declaration=True)
 
 
@@ -102,7 +102,7 @@ def build(cache, output):
         subprocess.run(["wixl", "-a", "x64", "-o", str(output), "safe.wxs"], cwd=base, check=True)
         subprocess.run(["msiextract", "-C", str(base / "extracted"), str(output)],
                        check=True, stdout=subprocess.DEVNULL)
-        extracted, = (base / "extracted").rglob("Safe App")
+        extracted, = (base / "extracted").rglob("SafeCam")
         def hashes(folder):
             return {p.relative_to(folder): hashlib.sha256(p.read_bytes()).digest()
                     for p in folder.rglob("*") if p.is_file()}

@@ -113,7 +113,7 @@ class ManagedTests(unittest.TestCase):
             path, target = self.trust.call_args.args
             self.addCleanup(shutil.rmtree, path.parent)
             self.assertEqual(target, self.target)
-            self.assertEqual(path.name, f"SafeApp-{target}-x64.msi")
+            self.assertEqual(path.name, f"SafeCam-{target}-x64.msi")
             self.assertEqual(self.trust.call_count, 3)
             self.assertEqual(self.requests.call_count, 5)
             launch.assert_called_once_with(

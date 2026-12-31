@@ -40,7 +40,7 @@ public final class Monitor extends Activity {
         LinearLayout box=new LinearLayout(this);
         box.setPadding(dp(18),dp(14),dp(18),dp(12));box.setOrientation(LinearLayout.VERTICAL);
         root.addView(box,-1,-1);
-        text(box,"SAFE   /   Ao vivo",22,0xff53e6bd);
+        text(box,"SAFECAM   /   Ao vivo",22,0xff53e6bd);
         state=text(box,"No computador, abra Celular e inicie uma sessão na mesma rede.",15,0xffcedceb);
         addr=new EditText(this);addr.setHint("IP do computador");addr.setSingleLine(true);
         addr.setInputType(InputType.TYPE_CLASS_PHONE);
