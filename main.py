@@ -4,7 +4,7 @@ import subprocess
 import updater
 import v380
 import ipaddress
-from devices import windows_network, client_addresses
+from devices import windows_network, client_addresses, camera_check, router_page
 from PySide6.QtGui import QIcon
 
 APP_DIR = Path(__file__).resolve().parent
@@ -59,7 +59,8 @@ QPushButton#primary {background:#53e6bd;color:#062d28;border:none}
 QPushButton#primary:hover {background:#90ffdb}
 QPushButton:disabled {color:#74839a}
 QListWidget::item {padding:8px}
-QListWidget::item:selected {background:#215452}
+QListWidget::item:selected {background:#215452;color:#fff}
+QCheckBox {background:transparent}
 QScrollArea {border:0}
 QCheckBox::indicator {border:1px solid #6e91ab;background:#132535;width:16px;height:16px;border-radius:4px} QCheckBox::indicator:checked {background:#53e6bd}
 QSlider::groove:horizontal{height:5px;background:#294054}
@@ -752,6 +753,9 @@ class Connect(QWidget):
         self.inbox = queue.Queue()
         self.busy = False
         self.host_url = ""
+        self.check_id = 0
+        self.last_check = None
+        self.router_id = 0
         self.testing = []
         self.scan_running = False
         self.serial = 0
@@ -790,14 +794,17 @@ class Connect(QWidget):
         self.hint = label("", "sub")
         self.hint.setWordWrap(True)
         a.addWidget(self.hint)
-        self.router_btn = btn("Abrir roteador", self.open_router)
+        self.router_btn = btn("Painel do roteador", self.open_router)
         self.import_btn = btn("Colar lista", self.import_clients)
         a.addLayout(row(self.router_btn, self.import_btn))
         b.addWidget(label("Conectar câmera", "title"))
-        self.window_btn = btn("Usar janela do V380 ou Yoosee no PC", home.share_window)
-        b.addWidget(self.window_btn)
+        self.window_btn = btn("Capturar janela do PC", home.share_window)
+        self.yoosee = btn("Yoosee", lambda: self.brand(2))
+        self.v380_btn = btn("V380", lambda: self.brand(1))
+        self.check_btn = btn("Testar IP", self.check_ip)
+        b.addLayout(row(self.yoosee, self.v380_btn, self.check_btn))
         self.mode = QComboBox()
-        self.mode.addItems(["Automático • ONVIF", "V380 • RTSP", "Yoosee • RTSP", "Endereço de vídeo • RTSP ou MJPEG", "V380 • protocolo local (experimental)", "Yoosee • ONVIF 5000"])
+        self.mode.addItems(["ONVIF • câmera ou gravador", "V380 • RTSP", "Yoosee • RTSP", "Endereço de vídeo • RTSP ou MJPEG", "V380 • protocolo local (experimental)", "Yoosee • ONVIF 5000"])
         self.mode.currentIndexChanged.connect(self.change)
         b.addWidget(self.mode)
         self.address = line("IP do aparelho, se não aparecer na lista")
@@ -805,6 +812,10 @@ class Connect(QWidget):
         self.address.setClearButtonEnabled(True)
         self.name = line("Nome opcional")
         b.addLayout(row(self.address, self.name))
+        self.diagnosis = label("", "sub")
+        self.diagnosis.setWordWrap(True)
+        self.diagnosis.hide()
+        b.addWidget(self.diagnosis)
         self.ident = line("ID numérico da câmera no V380")
         self.ident.setMaxLength(10)
         b.addWidget(self.ident)
@@ -828,7 +839,7 @@ class Connect(QWidget):
         self.msg.setWordWrap(True)
         b.addWidget(self.msg)
         b.addStretch()
-        b.addLayout(row(btn("Configuração avançada", home.setup), None))
+        b.addLayout(row(btn("Configuração avançada", home.setup), self.window_btn, None))
         self.controls = [
             self.mode,
             self.address,
@@ -841,11 +852,12 @@ class Connect(QWidget):
             self.devices,
             self.stream,
             self.ident,
-            self.window_btn,
+            self.window_btn, self.yoosee, self.v380_btn, self.check_btn,
             self.router_btn,
             self.import_btn,
         ]
         self.instructions = ""
+        self.address.textChanged.connect(self.clear_check)
         self.address.textChanged.connect(self.credentials)
         self.stream.textChanged.connect(self.credentials)
         self.change()
@@ -861,7 +873,8 @@ class Connect(QWidget):
         for w in (self.user, self.pw, self.vault, self.rec, self.go):
             w.setVisible(ready)
         if not ready:
-            self.help.setText("Cole o endereço local do vídeo, sem usuário e senha." if direct else "Selecione um aparelho da lista ou informe o IP local. Se tiver uma URL de vídeo, escolha Endereço de vídeo acima.")
+            self.help.setText("Cole o endereço local do vídeo, sem usuário e senha." if direct else
+                              "Selecione o IP da câmera ou digite o endereço exibido no aplicativo dela. " + (self.instructions if self.mode.currentIndex() else "O acesso ao roteador é opcional."))
         else:
             self.help.setText(self.instructions)
 
@@ -874,17 +887,19 @@ class Connect(QWidget):
     def change(self, *_):
         i = self.mode.currentIndex()
         self.pw.clear()
+        self.check_btn.setVisible(i != 3)
+        self.diagnosis.setVisible(i != 3 and bool(self.diagnosis.text()))
         self.low.setVisible(i in (1, 2, 4))
         self.ident.setVisible(i == 4)
         self.stream.setVisible(i == 3)
         self.address.setVisible(i != 3)
         self.address.setPlaceholderText("IP da câmera ou do gravador")
-        self.go.setText("Conectar e abrir canais" if i in (0,5) else "Conectar câmera")
+        self.go.setText(["Conectar e abrir canais", "Conectar V380", "Conectar Yoosee", "Abrir vídeo", "Conectar V380 por ID", "Conectar Yoosee por ONVIF"][i])
         self.instructions = (
             [
                 "Selecione sua câmera ou gravador. Use a conta de vídeo do aparelho, se exigida. Nunca informe a senha do roteador aqui.",
                 "Confira no V380 se o vídeo local está habilitado. Este modo usa RTSP sem exigir ONVIF. Algumas câmeras-lâmpada só funcionam no app de fábrica.",
-                "No Yoosee, procure Configurações → Conexão NVR. Use o usuário e a senha de vídeo definidos na câmera.",
+                "Yoosee → Configurações → Mais → Conexão NVR. Ative o vídeo local e use a senha RTSP criada lá. Não precisa de gravador.",
                 "Cole a URL local da câmera ou do NVR. Informe a conta de vídeo nos campos acima, se necessária.",
                 "Confira o ID no V380. Use apenas a conta local da câmera em uma rede de confiança. Senha de até 15 bytes. Sem ONVIF.",
                 "Para câmeras Yoosee com Conexão NVR ativa. Use a conta de vídeo definida no aplicativo. O Safe App solicita os canais diretamente pela porta 5000.",
@@ -911,10 +926,100 @@ class Connect(QWidget):
         except ValueError:
             self.hint.setText("Escolha o endereço local do roteador desta rede.")
             return
-        if QDesktopServices.openUrl(QUrl("https://" + ip + "/")):
-            self.hint.setText("No painel, procure Dispositivos conectados ou Clientes DHCP. Copie a lista e clique em Colar lista. Se o painel não abrir, use o app do roteador.")
+        self.router_id += 1
+        token, q = self.router_id, self.inbox
+        self.router_btn.setEnabled(False)
+        self.hint.setText(f"Consultando o painel em {ip} sem enviar senha…")
+
+        def check():
+            try:
+                result = router_page(ip)
+            except Exception:
+                result = ""
+            q.put(("router", (token, result)))
+
+        threading.Thread(target=check, daemon=True).start()
+
+    def clear_check(self, *_):
+        self.check_id += 1
+        self.last_check = None
+        self.diagnosis.clear()
+        self.diagnosis.hide()
+        self.check_btn.setEnabled(not self.busy)
+
+    def brand(self, mode):
+        if mode == 1 and self.ident.text():
+            mode = 4
+        if mode == 2 and self.last_check:
+            rtsp, ports = self.last_check
+            if rtsp not in ("auth", "rtsp") and ports[5000] == "onvif":
+                mode = 5
+        self.mode.setCurrentIndex(mode)
+        if not self.address.text():
+            self.address.setFocus()
         else:
-            self.hint.setText("Abra o painel pelo app do roteador e copie a lista de dispositivos.")
+            self.user.setFocus()
+
+    def check_ip(self):
+        if self.busy:
+            return
+        try:
+            ip = local(self.address.text().strip())
+            if not lan(ip) or ip in self.ips or ip in {r[1] for r in self.routes}:
+                raise ValueError
+        except ValueError:
+            self.msg.setText("Selecione o IP da câmera ou digite o IP local indicado no app dela.")
+            return
+        self.clear_check()
+        if not self.devices.currentItem() or not self.devices.currentItem().data(Qt.UserRole):
+            self.host_url = ""
+        self.msg.clear()
+        self.diagnosis.setText(f"Verificando vídeo local em {ip} sem enviar senha…")
+        self.diagnosis.show()
+        self.check_btn.setEnabled(False)
+        token, q = self.check_id, self.inbox
+
+        def check():
+            try:
+                result = camera_check(ip)
+            except Exception:
+                result = None
+            q.put(("check", (token, ip, result)))
+
+        threading.Thread(target=check, daemon=True).start()
+
+    def checked(self, token, ip, result):
+        if token != self.check_id or self.address.text().strip() != ip:
+            return
+        self.check_btn.setEnabled(not self.busy)
+        self.last_check = result
+        if not result:
+            self.diagnosis.setText("Não foi possível concluir o teste. Tente novamente.")
+            return
+        rtsp, ports = result
+        found = [port for port, status in ports.items() if status == "onvif"]
+        video = rtsp in ("rtsp", "auth")
+        detail = {"rtsp":"RTSP respondeu", "auth":"RTSP exige acesso",
+                  "timeout":"RTSP sem resposta", "refused":"RTSP recusado",
+                  "other":"Resposta diferente de RTSP"}[rtsp]
+        detail += "  •  " + ("ONVIF em " + ", ".join(map(str, found)) if found else "ONVIF não confirmado")
+        item = self.devices.currentItem()
+        if item and item.data(Qt.UserRole + 2) == ip and not item.data(Qt.UserRole + 3):
+            item.setText(ip + "   •   " + ("ONVIF" if found else "RTSP" if video else "Vídeo não confirmado"))
+        mode = self.mode.currentIndex()
+        if not self.busy and not self.host_url and found:
+            self.host_url = f"http://{ip}:{found[0]}/onvif/device_service"
+        if mode == 2 and not video and ports[5000] == "onvif" and not self.pw.text() and not self.busy:
+            self.mode.setCurrentIndex(5)
+        if mode == 0 and video and not found:
+            detail += ". Escolha Yoosee ou V380 para conectar por RTSP."
+        elif not found and not video:
+            if ports[5000] == "auth":
+                detail += ". A porta 5000 exige acesso. Se for Yoosee, escolha Yoosee • ONVIF 5000."
+            else:
+                detail += ". Confira o IP e o acesso local no app da câmera."
+        self.diagnosis.setText(detail)
+        self.diagnosis.setVisible(mode != 3)
 
     def import_clients(self):
         text, ok = QInputDialog.getMultiLineText(
@@ -924,7 +1029,7 @@ class Connect(QWidget):
         if ok:
             count = self.add_clients(text, "Roteador")
             if count:
-                self.summary.setText(f"V380 • {self.native_count}   ONVIF • {self.onvif_count}   A confirmar • {self.devices.count() - self.onvif_count - self.native_count}")
+                self.summary.setText(f"Anúncios V380 • {self.native_count}   ONVIF • {self.onvif_count}   Outros IPs • {self.devices.count() - self.onvif_count - self.native_count}")
             self.hint.setText(f"Novos endereços locais adicionados • {count}. Selecione apenas um aparelho que você reconheça." if count else "Nenhum IP local novo. Confira a rede e se o endereço já aparece na lista.")
 
     def add_clients(self, text, source):
@@ -935,7 +1040,7 @@ class Connect(QWidget):
         candidates = client_addresses(text, self.networks, excluded)
         candidates = [ip for ip in candidates if lan(ip)]
         for ip in candidates:
-            item = QListWidgetItem(f"{ip}   •   {source} · a confirmar")
+            item = QListWidgetItem(f"{ip}   •   Aparelho não identificado")
             item.setData(Qt.UserRole + 2, ip)
             self.devices.addItem(item)
         return len(candidates)
@@ -962,16 +1067,24 @@ class Connect(QWidget):
         self.user.clear()
         self.stream.clear()
         self.ident.setText(item.data(Qt.UserRole + 3) or "")
+        self.clear_check()
         self.host_url = device or ""
         self.address.setText(ip)
         self.name.setText(item.data(Qt.UserRole + 1) or "")
-        self.mode.setCurrentIndex(4 if self.ident.text() else 0)
-        self.msg.setText("Confirme o ID antes de conectar." if self.ident.text() else "Confira o aparelho selecionado antes de conectar." if device else "Tipo desconhecido. Confirme que o IP pertence à sua câmera antes de informar a conta.")
+        if self.ident.text():
+            self.mode.setCurrentIndex(4)
+        elif self.mode.currentIndex() == 3 or (device and self.mode.currentIndex() == 0):
+            self.mode.setCurrentIndex(0)
+        self.msg.setText("Confirme o ID antes de conectar." if self.ident.text() else "Confirme o IP antes de informar a conta de vídeo.")
+        if not device and not self.ident.text():
+            self.check_ip()
 
     def scan(self):
         if self.scan_running or self.busy:
             return
         self.scan_running = True
+        self.router_id += 1
+        self.clear_check()
         self.devices.clear()
         self.ident.clear()
         self.native_count = 0
@@ -1039,13 +1152,16 @@ class Connect(QWidget):
                 "Use uma URL RTSP ou HTTP local sem credenciais." if i == 3 else "Selecione um aparelho ou informe o IP local exibido pelo roteador."
             )
             return
+        if i == 0 and not self.host_url and self.last_check and self.last_check[0] in ("rtsp", "auth"):
+            self.msg.setText("O serviço RTSP respondeu. Escolha Yoosee, V380 ou Endereço de vídeo antes de conectar.")
+            return
         if i == 4:
             try:
                 v380.login_packet(self.ident.text(), self.user.text().strip(), self.pw.text())
             except v380.CameraError as error:
                 self.msg.setText(str(error))
                 return
-        device = (self.host_url if i == 0 else "") or (
+        device = (self.host_url if i == 0 and urlsplit(self.host_url).hostname == ip else "") or (
             f"http://{ip}/onvif/device_service" if i == 0 else ""
         )
         if i == 5:
@@ -1053,6 +1169,11 @@ class Connect(QWidget):
         if not self.user.text().strip() and self.pw.text():
             self.msg.setText("Informe o usuário local correspondente à senha.")
             return
+        if not self.check_btn.isEnabled() and i == 0:
+            self.msg.setText("Aguarde o resultado de Testar IP antes de conectar por ONVIF.")
+            return
+        if not self.check_btn.isEnabled():
+            self.clear_check()
         self.busy = True
         self.serial += 1
         serial = self.serial
@@ -1108,7 +1229,7 @@ class Connect(QWidget):
                         (
                             serial,
                             [],
-                            "Sem resposta ONVIF. Se houver uma URL local, escolha Endereço de vídeo. Para outra porta, abra Configuração avançada.",
+                            "Não foi possível obter canais ONVIF. Clique em Testar IP ou escolha Yoosee ou V380 para usar o vídeo local.",
                         ),
                     )
                 )
@@ -1169,9 +1290,11 @@ class Connect(QWidget):
                 return self.finish(self.failures[0])
             if "Acesso negado" in self.failures:
                 return self.finish("Acesso negado. Confira a conta e a senha de vídeo.")
-            return self.finish(
-                "Sem imagem. Confira o IP, a rede e se a câmera permite vídeo local. Tente vídeo leve ou a configuração avançada."
-            )
+            if self.mode.currentIndex() == 2:
+                return self.finish("Sem imagem da Yoosee. Confirme o IP e a Conexão NVR no celular. Se o vídeo local estiver ativo, tente Usar vídeo leve ou Yoosee • ONVIF 5000.")
+            if self.mode.currentIndex() == 1:
+                return self.finish("Sem imagem da V380. Se tiver o ID da câmera, selecione V380 • protocolo local e informe a conta local.")
+            return self.finish("Sem imagem. Confira o endereço e o formato de vídeo oferecido pela câmera.")
         added = len(self.accepted)
         self.accepted.sort(key=lambda item: item["name"])
         self.home.items.extend(self.accepted)
@@ -1201,6 +1324,8 @@ class Connect(QWidget):
         self.msg.setText(message)
 
     def cancel(self):
+        self.router_id += 1
+        self.clear_check()
         self.serial += 1
         for _, feed, _ in self.testing:
             feed.stop.set()
@@ -1214,7 +1339,22 @@ class Connect(QWidget):
     def poll(self):
         while not self.inbox.empty():
             kind, data = self.inbox.get()
-            if kind == "v380":
+            if kind == "check":
+                self.checked(*data)
+            elif kind == "router":
+                token, url = data
+                if token != self.router_id:
+                    continue
+                self.router_btn.setEnabled(not self.busy)
+                if url == "certificate":
+                    self.hint.setText("O certificado do painel não pôde ser validado. Consulte a operadora. O painel é opcional.")
+                elif not url:
+                    self.hint.setText("O painel não respondeu por HTTPS ou HTTP. Use o IP no aplicativo da câmera. O painel é opcional.")
+                elif QDesktopServices.openUrl(QUrl(url)):
+                    self.hint.setText("Painel solicitado no navegador. A lista de clientes é opcional.")
+                else:
+                    self.hint.setText("Não foi possível iniciar o navegador.")
+            elif kind == "v380":
                 ip, ident = data
                 item = QListWidgetItem(f"V380 · ID …{ident[-4:]}    •    {ip}")
                 item.setData(Qt.UserRole + 2, ip)
@@ -1242,7 +1382,7 @@ class Connect(QWidget):
                 gateways = list(dict.fromkeys(r[1] for r in self.routes))
                 self.network_info.setText(
                     "Roteador provável • " + gateways[0] if len(gateways) == 1
-                    else "Várias redes • escolha em Abrir roteador" if gateways
+                    else "Várias redes • escolha em Painel do roteador" if gateways
                     else "Roteador não identificado" if self.ips else "Sem rede IPv4 local detectada"
                 )
             elif kind == "done":
@@ -1252,15 +1392,16 @@ class Connect(QWidget):
                 n = self.onvif_count
                 unknown = self.devices.count() - n - self.native_count
                 self.summary.setText(
-                    ("Busca V380 indisponível   |   " if self.native_error else f"V380 • {self.native_count}    |    ") + (f"ONVIF • {n}" if n else "Nenhuma resposta ONVIF" if data else "Busca ONVIF indisponível")
-                    + (f"    |    A confirmar • {unknown}" if unknown else "")
+                    ("V380 indisponível" if self.native_error else f"Anúncios V380 • {self.native_count}") +
+                    (f"    |    ONVIF • {n}" if data else "    |    Busca ONVIF indisponível") +
+                    (f"    |    Outros IPs • {unknown}" if unknown else "")
                 )
                 if n + self.native_count == 1 and not self.address.text() and not self.pw.text() and not self.busy and self.mode.currentIndex() == 0:
                     self.devices.setCurrentRow(0)
                 self.hint.setText(
-                    "Selecione sua câmera. Os IPs a confirmar podem ser outros aparelhos ou registros antigos."
+                    "Clique em um IP para testar o vídeo local sem enviar senha. A lista inclui outros aparelhos e registros antigos."
                     if self.devices.count() else
-                    "Abra o roteador e copie a lista de clientes. Use Colar lista para localizar os IPs sem digitar um por um."
+                    "Digite o IP mostrado pelo aplicativo da câmera e clique em Testar IP."
                 )
             elif kind == "channels":
                 serial, entries, err = data
