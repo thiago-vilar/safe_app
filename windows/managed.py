@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 import requests
 
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 FEED = "https://raw.githubusercontent.com/thiago-vilar/safe_app/main/instalar/versao.json"
 RELEASES = "https://github.com/thiago-vilar/safe_app/releases/download"
 FAMILY = "{DAFD11C6-847B-4CEA-93BD-E0B02280D73F}"
