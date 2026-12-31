@@ -2,8 +2,8 @@
 import time
 import uuid
 from PySide6.QtMultimedia import QWindowCapture, QMediaCaptureSession, QVideoSink
-from PySide6.QtCore import QObject, QUrl, Qt, QTimer
-from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtCore import QObject, Qt, QTimer
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QComboBox)
 
@@ -38,13 +38,6 @@ class WindowPicker(QDialog):
         intro = QLabel("Abra a transmissão no PC e mantenha a janela visível. Toda a janela selecionada, inclusive menus e avisos, poderá aparecer no painel, nas gravações e na sessão do celular. Feche dados privados antes de continuar.")
         intro.setWordWrap(True)
         box.addWidget(intro)
-        links = QHBoxLayout()
-        for title, url in (("V380 • site oficial", "https://www.macro-video.com/en/support/support-download"),
-                           ("Yoosee • site oficial", "https://www.yoosee.co/")):
-            button = QPushButton(title)
-            button.clicked.connect(lambda checked=False, site=url: QDesktopServices.openUrl(QUrl(site)))
-            links.addWidget(button)
-        box.addLayout(links)
         choose = QHBoxLayout()
         self.choices = QComboBox()
         self.choices.setMinimumContentsLength(18)
